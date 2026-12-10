@@ -306,7 +306,11 @@ function render() {
       <div class="sub">${esc(ago(data.halt.at))} · 세션 만료라면 PC에서 "1. 네이버 로그인.cmd" → "2. 깃허브에 등록.cmd"를 먼저 하세요.
       캡차·이용제한이라면 네이버에 직접 들어가 확인한 뒤 해제하세요.</div>
       <div class="row" style="margin-top:8px"><span class="spacer"></span><button id="unhalt">확인했어요, 해제</button></div>`
-    $('#unhalt').onclick = () => act(async () => { await delFile('state/halt.json', data.halt.sha, 'halt 해제 (승인 사이트)'); toast('해제했어요') })
+    $('#unhalt').onclick = () => act(async () => {
+      await delFile('state/halt.json', data.halt.sha, 'halt 해제 (승인 사이트)')
+      if (data.approvals.some((a) => a.action !== 'reject')) await kickPost()   // 밀린 승인은 바로 이어서 단다
+      toast('해제했어요')
+    })
   } else h.classList.add('hidden')
 
   // 실행 상태
