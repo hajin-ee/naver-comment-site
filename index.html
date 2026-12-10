@@ -55,6 +55,9 @@
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   #toast.show { opacity: 1; }
   .hidden { display: none !important; }
+  .dayrow { display: grid; grid-template-columns: 44px 70px 1fr 18px 1fr; gap: 6px; align-items: center; padding: 4px 0; }
+  .dayrow select { padding: 6px; }
+  .dayrow.off select { opacity: .35; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
   .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
   .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
@@ -147,6 +150,18 @@
         <span class="spacer"></span><button id="saveLim">저장</button>
       </div>
       <div class="sub" id="limWarn" style="margin-top:6px">넘는 승인은 다음 날 이어서 답니다.</div>
+    </div>
+    <h2>활동 시간 (한국 시간)</h2>
+    <div class="card">
+      <div class="row">
+        <span>자동 모드 간격</span>
+        <select id="schInt" style="width:auto"><option value="1">1시간마다</option><option value="2">2시간마다</option><option value="3">3시간마다</option><option value="4">4시간마다</option></select>
+        <span class="spacer"></span>
+        <button class="ghost" id="schCopy">월요일 설정을 모든 요일에</button>
+      </div>
+      <div id="schDays" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px"><span class="sub" id="schEst"></span><span class="spacer"></span><button id="saveSch">저장</button></div>
+      <div class="sub" style="margin-top:4px">자동 모드는 시작 시각부터 간격마다 돌고, 수동 모드는 9시·17시에 초안만 만들어 둬요(그 시간이 활동 시간 안일 때). 사이트에서 직접 누른 실행은 시간과 상관없이 바로 돌아요.</div>
     </div>
     <p class="sub" style="margin-top:30px">
       · <button class="ghost" id="logout">이 기기에서 연결 해제</button></p>
@@ -271,6 +286,8 @@ function render() {
   sel.value = gs.some((g) => String(g.id) === prev) ? prev : def
   sel.onchange = () => localStorage.setItem('ncc.group', sel.value)
 
+  renderSchedule()
+
   // 모드 스위치
   const m = data.mode.mode === 'auto' ? 'auto' : 'manual'
   document.querySelectorAll('[data-mode]').forEach((b) => {
@@ -278,8 +295,8 @@ function render() {
     b.onclick = () => { if (b.dataset.mode !== m) act(() => setMode(b.dataset.mode), b.parentElement) }
   })
   $('#modeDesc').innerHTML = m === 'auto'
-    ? `<b>자동</b>: 9시부터 21시까지 2시간마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
-    : `<b>수동</b>: 하루 2번(9·17시 무렵) 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
+    ? `<b>자동</b>: 아래 '활동 시간' 안에서 ${data.settings.schedule?.intervalHours ?? 2}시간마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
+    : `<b>수동</b>: 9시·17시쯤 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
 
   // 중단 배너
   const h = $('#halt')
@@ -382,6 +399,62 @@ function wireCard(r) {
   el.querySelector('[data-likeonly]').onclick = () => save('like')
   el.querySelector('[data-reject]').onclick = () => save('reject')
 }
+
+const DAY_KO = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' }
+const hourOpts = (sel, from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  .map((h) => `<option value="${h}" ${h === sel ? 'selected' : ''}>${h === 24 ? '자정' : `${h}시`}</option>`).join('')
+function renderSchedule() {
+  if ($('#schDays').contains(document.activeElement)) return   // 고치는 중에는 다시 그리지 않는다
+  const sch = data.settings.schedule ?? { intervalHours: 2, days: {} }
+  $('#schInt').value = String(sch.intervalHours ?? 2)
+  $('#schDays').innerHTML = Object.keys(DAY_KO).map((d) => {
+    const w = sch.days?.[d]
+    return `<div class="dayrow ${w ? '' : 'off'}" data-day="${d}"><b>${DAY_KO[d]}</b>
+      <label class="sub"><input type="checkbox" data-on ${w ? 'checked' : ''}> 켬</label>
+      <select data-from>${hourOpts(w?.[0] ?? 5, 0, 23)}</select><span class="sub">~</span>
+      <select data-to>${hourOpts(w?.[1] ?? 24, 1, 24)}</select></div>`
+  }).join('')
+  $('#schDays').querySelectorAll('[data-on]').forEach((c) => c.onchange = () => { c.closest('.dayrow').classList.toggle('off', !c.checked); estimate() })
+  $('#schDays').querySelectorAll('select').forEach((x) => x.onchange = estimate)
+  $('#schInt').onchange = estimate
+  estimate()
+}
+function readSchedule() {
+  const days = {}
+  $('#schDays').querySelectorAll('.dayrow').forEach((row) => {
+    const from = Number(row.querySelector('[data-from]').value), to = Number(row.querySelector('[data-to]').value)
+    days[row.dataset.day] = row.querySelector('[data-on]').checked && to > from ? [from, to] : null
+  })
+  return { ...(data.settings.schedule ?? {}), intervalHours: Number($('#schInt').value), days }
+}
+function estimate() {
+  // 깨어나기(매시 5~23시, 19번 × 1분) + 실제 실행(회당 약 6분) — GitHub 무료는 비공개 저장소 월 2,000분
+  const sch = readSchedule(), auto = data.mode?.mode === 'auto'
+  let runs = 0
+  for (const w of Object.values(sch.days)) {
+    if (!w) continue
+    if (auto) for (let h = w[0]; h < w[1]; h++) { if ((h - w[0]) % sch.intervalHours === 0) runs++ }
+    else runs += (sch.manualDraftHours ?? [9, 17]).filter((h) => h >= w[0] && h < w[1]).length
+  }
+  const perDay = runs / 7, monthly = Math.round((19 + perDay * 6) * 30)
+  $('#schEst').innerHTML = `하루 약 ${perDay.toFixed(1)}번 실행 · 월 예상 ${monthly.toLocaleString()}분` +
+    (monthly > 2000 ? ' <span class="warn">무료 2,000분 넘을 수 있어요</span>' : '')
+}
+$('#schCopy').onclick = () => {
+  const rows = [...$('#schDays').querySelectorAll('.dayrow')], mon = rows[0]
+  rows.slice(1).forEach((r) => {
+    r.querySelector('[data-on]').checked = mon.querySelector('[data-on]').checked
+    r.querySelector('[data-from]').value = mon.querySelector('[data-from]').value
+    r.querySelector('[data-to]').value = mon.querySelector('[data-to]').value
+    r.classList.toggle('off', !mon.querySelector('[data-on]').checked)
+  })
+  estimate()
+}
+$('#saveSch').onclick = () => act(async () => {
+  const next = { ...data.settings, schedule: readSchedule() }
+  await putFile('config/settings.json', next, '활동 시간표 변경 (승인 사이트)', data.settingsSha)
+  toast('활동 시간을 저장했어요')
+}, $('#saveSch').parentElement)
 
 async function setMode(mode) {
   if (mode === 'auto' && !Object.values(data.records).some((r) => r.status === 'posted')) {
