@@ -190,6 +190,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 let cfg = { token: localStorage.getItem(LS.token), owner: localStorage.getItem(LS.owner), repo: localStorage.getItem(LS.repo) || 'naver-comment-cloud' }
 let data = { records: {}, approvals: [], phrases: [], settings: {}, halt: null, runs: [] }
 let pollTimer = null
+const dirty = { sch: false, lim: false }   // 저장 안 한 편집이 있는 칸
 
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
 
@@ -279,13 +280,13 @@ function candidatesOf(r) {
 // ── 그리기 ──
 function render() {
   const s = data.settings.limits ?? {}
-  if (document.activeElement !== $('#limC')) $('#limC').value = s.commentsPerDay ?? 5
-  if (document.activeElement !== $('#limL')) $('#limL').value = s.likesPerDay ?? 15
+  // 고치다 저장 안 한 값은 자동 새로고침이 덮지 않는다 (사용자 신고 2026-12-11: 설정이 계속 초기화됨)
+  if (!dirty.lim) { $('#limC').value = s.commentsPerDay ?? 5; $('#limL').value = s.likesPerDay ?? 15 }
   const warnLim = () => {
     const c = Number($('#limC').value), l = Number($('#limL').value)
     $('#limWarn').innerHTML = '넘는 승인은 다음 날 이어서 답니다. 글 1개에 1~2분 걸려요.'
   }
-  $('#limC').oninput = $('#limL').oninput = warnLim
+  $('#limC').oninput = $('#limL').oninput = () => { dirty.lim = true; warnLim() }
   warnLim()
   const today = kstDate(new Date().toISOString())
   const all = Object.values(data.records)
@@ -434,7 +435,7 @@ const DAY_KO = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat
 const hourOpts = (sel, from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
   .map((h) => `<option value="${h}" ${h === sel ? 'selected' : ''}>${h === 24 ? '자정' : `${h}시`}</option>`).join('')
 function renderSchedule() {
-  if ($('#schDays').contains(document.activeElement)) return   // 고치는 중에는 다시 그리지 않는다
+  if (dirty.sch) return   // 고친 뒤 저장 전이면 다시 그리지 않는다 — 전에는 새로고침(20~60초)이 고친 값을 원래대로 덮었다
   const sch = data.settings.schedule ?? { intervalHours: 2, days: {} }
   $('#schInt').value = String(sch.intervalMinutes ?? (sch.intervalHours ?? 2) * 60)
   $('#schDays').innerHTML = Object.keys(DAY_KO).map((d) => {
@@ -444,9 +445,9 @@ function renderSchedule() {
       <select data-from>${hourOpts(w?.[0] ?? 5, 0, 23)}</select><span class="sub">~</span>
       <select data-to>${hourOpts(w?.[1] ?? 24, 1, 24)}</select></div>`
   }).join('')
-  $('#schDays').querySelectorAll('[data-on]').forEach((c) => c.onchange = () => { c.closest('.dayrow').classList.toggle('off', !c.checked); estimate() })
-  $('#schDays').querySelectorAll('select').forEach((x) => x.onchange = estimate)
-  $('#schInt').onchange = estimate
+  $('#schDays').querySelectorAll('[data-on]').forEach((c) => c.onchange = () => { dirty.sch = true; c.closest('.dayrow').classList.toggle('off', !c.checked); estimate() })
+  $('#schDays').querySelectorAll('select').forEach((x) => x.onchange = () => { dirty.sch = true; estimate() })
+  $('#schInt').onchange = () => { dirty.sch = true; estimate() }
   estimate()
 }
 function readSchedule() {
@@ -479,11 +480,13 @@ $('#schCopy').onclick = () => {
     r.querySelector('[data-to]').value = mon.querySelector('[data-to]').value
     r.classList.toggle('off', !mon.querySelector('[data-on]').checked)
   })
+  dirty.sch = true
   estimate()
 }
 $('#saveSch').onclick = () => act(async () => {
   const next = { ...data.settings, schedule: readSchedule() }
   await putFile('config/settings.json', next, '활동 시간표 변경 (승인 사이트)', data.settingsSha)
+  dirty.sch = false
   toast('활동 시간을 저장했어요')
 }, $('#saveSch').parentElement)
 
@@ -540,6 +543,7 @@ $('#saveLim').onclick = () => act(async () => {
   if (!Number.isFinite(c) || !Number.isFinite(l)) throw new Error('숫자를 넣어주세요')
   const next = { ...data.settings, limits: { ...data.settings.limits, commentsPerDay: c, likesPerDay: l } }
   await putFile('config/settings.json', next, `하루 한도: 댓글 ${c} · 하트 ${l} (승인 사이트)`, data.settingsSha)
+  dirty.lim = false
   toast(`하루 한도를 댓글 ${c} · 하트 ${l}로 바꿨어요`)
 }, $('#saveLim').parentElement)
 $('#refresh').onclick = () => load().catch(showErr)
