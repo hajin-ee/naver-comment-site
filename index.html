@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>댓글 승인</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --card: #fff; --ink: #1d2420; --sub: #6b746e; --line: #e3e6e1;
+    --accent: #03a94d; --accent-ink: #fff; --warn: #b26b00; --warn-bg: #fff6e5; --bad: #c0392b; --chip: #eef1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121513; --card: #1b1f1c; --ink: #e8ece9; --sub: #9aa39d; --line: #2c322e;
+      --accent: #2ec26a; --accent-ink: #08130c; --warn: #f0b25a; --warn-bg: #2b2414; --bad: #ff7a6b; --chip: #252a26; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 120px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--sub); font-weight: 600; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+  .title { font-weight: 600; margin: 6px 0 4px; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a::after { content: " ↗"; color: var(--sub); font-weight: 400; }
+  details summary { cursor: pointer; color: var(--sub); font-size: 13px; }
+  .excerpt { white-space: pre-wrap; font-size: 13px; color: var(--sub); margin: 6px 0 0; max-height: 220px; overflow: auto; }
+  label.cand { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; cursor: pointer; }
+  label.cand:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  label.cand input { margin-top: 4px; accent-color: var(--accent); }
+  .warn { color: var(--warn); background: var(--warn-bg); font-size: 12px; border-radius: 6px; padding: 2px 7px; margin-top: 4px; display: inline-block; }
+  textarea, select, input[type=text], input[type=password], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  textarea { min-height: 76px; resize: vertical; }
+  .final { margin-top: 10px; }
+  .count { font-size: 12px; color: var(--sub); text-align: right; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.ghost { border-color: transparent; color: var(--sub); }
+  button:disabled { opacity: .5; cursor: default; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
+  .banner.info { background: var(--chip); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; font-variant-numeric: tabular-nums; }
+  .runs { font-size: 13px; }
+  .runs a { color: var(--sub); }
+  .done { font-size: 13px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .muted { opacity: .55; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .hidden { display: none !important; }
+  ol { padding-left: 20px; } ol li { margin: 6px 0; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<main>
+  <!-- 처음 한 번: 토큰 등록 -->
+  <section id="setup" class="hidden">
+    <h1>댓글 승인 — 처음 설정</h1>
+    <p class="sub">이 기기 브라우저에만 저장됩니다. 페이지에는 아무 데이터도 들어 있지 않고, 아래 저장소에서 직접 읽어옵니다.</p>
+    <div class="card">
+      <ol>
+        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 토큰 만들기</a>를 엽니다 (Fine-grained token).</li>
+        <li>Token name 아무거나, Expiration은 원하는 기간(예: 90일).</li>
+        <li><b>Repository access</b> → <i>Only select repositories</i> → <code>naver-comment-cloud</code> 하나만.</li>
+        <li><b>Permissions → Repository permissions</b>에서
+          <code>Actions</code>: Read and write, <code>Contents</code>: Read and write.</li>
+        <li>Generate token → 나온 값(<code>github_pat_…</code>)을 복사해 아래에 붙여넣기.</li>
+      </ol>
+      <div class="row" style="margin-top:10px">
+        <input id="owner" type="text" placeholder="GitHub 아이디" style="flex:1">
+        <input id="repo" type="text" placeholder="저장소" value="naver-comment-cloud" style="flex:1">
+      </div>
+      <input id="token" type="password" placeholder="github_pat_…" style="margin-top:8px" autocomplete="off">
+      <div class="row" style="margin-top:10px"><span class="spacer"></span><button class="primary" id="saveToken">연결</button></div>
+      <p id="setupErr" class="sub" style="color:var(--bad)"></p>
+    </div>
+  </section>
+
+  <!-- 본 화면 -->
+  <section id="app" class="hidden">
+    <div class="row">
+      <div><h1>댓글 승인</h1><div class="sub" id="updated"></div></div>
+      <span class="spacer"></span>
+      <button id="refresh">새로고침</button>
+    </div>
+
+    <div id="halt" class="banner bad hidden"></div>
+
+    <div class="stats">
+      <div class="stat"><span class="sub">승인 대기</span><b id="nPending">-</b></div>
+      <div class="stat"><span class="sub">오늘 댓글</span><b id="nComments">-</b></div>
+      <div class="stat"><span class="sub">오늘 하트</span><b id="nLikes">-</b></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="row">
+        <select id="makeG" style="width:auto"></select>
+        <span>새 글로 초안</span>
+        <input id="makeN" type="number" min="1" max="10" value="3" style="width:70px">
+        <span>개</span>
+        <span class="spacer"></span>
+        <button id="make">만들기</button>
+      </div>
+      <div class="sub" style="margin-top:6px">글마다 후보 3개를 만듭니다. 몇 분 걸려요. 아무것도 누르거나 달지 않습니다.</div>
+      <div id="runs" class="runs" style="margin-top:8px"></div>
+    </div>
+
+    <div id="queuedBox" class="hidden">
+      <h2>게시 대기 — 곧 GitHub 서버가 답니다</h2>
+      <div id="queued"></div>
+    </div>
+
+    <h2 id="draftsHead">고를 초안</h2>
+    <div id="drafts"></div>
+
+    <h2>최근 결과</h2>
+    <div id="history" class="card"></div>
+
+    <p class="sub" style="margin-top:30px">한도: 하루 댓글 <span id="limC">5</span> · 하트 <span id="limL">15</span>. 넘는 승인은 다음 날 이어서 답니다.
+      · <button class="ghost" id="logout">이 기기에서 연결 해제</button></p>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const LS = { token: 'ncc.token', owner: 'ncc.owner', repo: 'ncc.repo' }
+const $ = (s) => document.querySelector(s)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+let cfg = { token: localStorage.getItem(LS.token), owner: localStorage.getItem(LS.owner), repo: localStorage.getItem(LS.repo) || 'naver-comment-cloud' }
+let data = { records: {}, approvals: [], phrases: [], settings: {}, halt: null, runs: [] }
+let pollTimer = null
+
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
+
+// ── GitHub API ──
+async function gh(path, { method = 'GET', body, raw = false } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, {
+    method, cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28',
+      Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (res.status === 404 && method === 'GET') return null
+  if (!res.ok) {
+    const msg = (await res.json().catch(() => ({}))).message || res.statusText
+    throw new Error(`${res.status} ${msg}`)
+  }
+  if (res.status === 204) return true
+  return raw ? res.text() : res.json()
+}
+const b64 = (str) => { const bytes = new TextEncoder().encode(str); let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b) }); return btoa(s) }
+const putFile = (path, obj, message, sha) => gh(`/contents/${path}`, { method: 'PUT', body: { message, content: b64(JSON.stringify(obj, null, 2) + '\n'), branch: 'main', ...(sha ? { sha } : {}) } })
+const delFile = (path, sha, message) => gh(`/contents/${path}`, { method: 'DELETE', body: { message, sha, branch: 'main' } })
+const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, { method: 'POST', body: { ref: 'main', inputs } })
+
+// ── 데이터 ──
+async function load() {
+  $('#updated').textContent = '불러오는 중…'
+  const [recs, appr, visit, settings, halt, runs] = await Promise.all([
+    gh('/contents/state/records.json?ref=main', { raw: true }),
+    gh('/contents/state/approvals?ref=main'),
+    gh('/contents/config/visit.yaml?ref=main', { raw: true }),
+    gh('/contents/config/settings.json?ref=main', { raw: true }),
+    gh('/contents/state/halt.json?ref=main'),
+    gh('/actions/runs?per_page=6'),
+  ])
+  data.records = recs ? JSON.parse(recs) : {}
+  data.settings = settings ? JSON.parse(settings) : {}
+  data.phrases = parsePhrases(visit || '')
+  data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
+  data.runs = runs?.workflow_runs ?? []
+  const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
+  data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
+  render()
+  $('#updated').textContent = `${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 기준`
+  const busy = data.runs.some((r) => r.status !== 'completed')
+  clearTimeout(pollTimer)
+  if (busy || data.approvals.length) pollTimer = setTimeout(() => load().catch(showErr), 30000)
+}
+
+function parsePhrases(yaml) {
+  const out = []; let inList = false
+  for (const line of yaml.split('\n')) {
+    if (/^phrases\s*:/.test(line)) { inList = true; continue }
+    if (inList) {
+      const m = line.match(/^\s+-\s+(.+?)\s*$/)
+      if (m) out.push(m[1].replace(/^["']|["']$/g, ''))
+      else if (/^\S/.test(line)) inList = false
+    }
+  }
+  return out
+}
+
+const kstDate = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+function ago(iso) {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000)
+  if (m < 60) return `${m}분 전`
+  if (m < 60 * 24) return `${Math.round(m / 60)}시간 전`
+  return `${Math.round(m / 1440)}일 전`
+}
+function candidatesOf(r) {
+  if (r.candidates?.length) return r.candidates
+  // 예전 형식(후보 1개) 호환
+  const body = r.body ?? (r.comment || '').replace(r.phrase || '\u0000', '').trim()
+  return body ? [{ body, details: r.details ?? [], problems: r.problems ?? [] }] : []
+}
+
+// ── 그리기 ──
+function render() {
+  const s = data.settings.limits ?? {}
+  $('#limC').textContent = s.commentsPerDay ?? 5; $('#limL').textContent = s.likesPerDay ?? 15
+  const today = kstDate(new Date().toISOString())
+  const all = Object.values(data.records)
+  const todays = all.filter((r) => r.posted_at && kstDate(r.posted_at) === today)
+  $('#nComments').textContent = `${todays.filter((r) => ['posted', 'unconfirmed'].includes(r.comment_result)).length}/${s.commentsPerDay ?? 5}`
+  $('#nLikes').textContent = `${todays.filter((r) => r.like_result === 'clicked').length}/${s.likesPerDay ?? 15}`
+
+  // 이웃 그룹 선택 (config/settings.json feed.groups)
+  const sel = $('#makeG'), prev = sel.value || localStorage.getItem('ncc.group')
+  const def = String(data.settings.feed?.groupId ?? 2)
+  const gs = [...(data.settings.feed?.groups ?? [{ id: 2, name: '블로거' }])]
+  if (!gs.some((g) => g.id === 0)) gs.unshift({ id: 0, name: '전체' })
+  sel.innerHTML = gs.map((g) => `<option value="${g.id}">${esc(g.name)}${g.id === 0 ? ' 이웃' : ' 그룹'}</option>`).join('')
+  sel.value = gs.some((g) => String(g.id) === prev) ? prev : def
+  sel.onchange = () => localStorage.setItem('ncc.group', sel.value)
+
+  // 중단 배너
+  const h = $('#halt')
+  if (data.halt) {
+    h.classList.remove('hidden')
+    h.innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(data.halt.reason)}</div>
+      <div class="sub">${esc(ago(data.halt.at))} · 세션 만료라면 PC에서 "1. 네이버 로그인.cmd" → "2. 깃허브에 등록.cmd"를 먼저 하세요.
+      캡차·이용제한이라면 네이버에 직접 들어가 확인한 뒤 해제하세요.</div>
+      <div class="row" style="margin-top:8px"><span class="spacer"></span><button id="unhalt">확인했어요, 해제</button></div>`
+    $('#unhalt').onclick = () => act(async () => { await delFile('state/halt.json', data.halt.sha, 'halt 해제 (승인 사이트)'); toast('해제했어요') })
+  } else h.classList.add('hidden')
+
+  // 실행 상태
+  const names = { 'draft-run': '초안 만들기', 'post-run': '게시', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
+  const runIcon = (r) => r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✓' : r.conclusion === 'skipped' || r.conclusion === 'cancelled' ? '–' : '✗'
+  $('#runs').innerHTML = data.runs.slice(0, 3).map((r) => `<div>${runIcon(r)} ${esc(names[r.name] ?? r.name)} · ${esc(ago(r.created_at))}
+    ${r.status !== 'completed' ? '<b>진행 중</b>' : ''} · <a href="${esc(r.html_url)}" target="_blank" rel="noopener">기록</a></div>`).join('')
+
+  // 게시 대기
+  const apprKeys = new Map(data.approvals.map((a) => [a.key, a]))
+  const queued = data.approvals.filter((a) => a.action !== 'reject')
+  $('#queuedBox').classList.toggle('hidden', !queued.length)
+  $('#queued').innerHTML = queued.map((a) => {
+    const r = data.records[a.key] ?? {}
+    return `<div class="card"><div class="row"><span class="chip">${a.action === 'like' ? '하트만' : a.like === false ? '댓글만' : '하트 + 댓글'}</span>
+      <span class="sub">${esc(r.blogger ?? a.key)}</span><span class="spacer"></span>
+      <button class="ghost" data-cancel="${esc(a.key)}">취소</button></div>
+      <div class="title">${esc(r.title ?? '')}</div>${a.comment ? `<div>${esc(a.comment)}</div>` : ''}</div>`
+  }).join('')
+  document.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = () => {
+    const a = apprKeys.get(b.dataset.cancel)
+    act(async () => { await delFile(a.path, a.sha, `승인 취소: ${a.key}`); toast('승인을 취소했어요') })
+  })
+
+  // 고를 초안
+  const drafts = all.filter((r) => r.status === 'drafted' && !apprKeys.has(r.key)).sort((a, b) => b.at.localeCompare(a.at))
+  $('#nPending').textContent = drafts.length
+  $('#draftsHead').textContent = drafts.length ? `고를 초안 ${drafts.length}개` : '고를 초안'
+  $('#drafts').innerHTML = drafts.length ? drafts.map(draftCard).join('') : '<div class="card sub">지금은 고를 초안이 없어요. 위에서 초안을 만들어 보세요.</div>'
+  drafts.forEach(wireCard)
+
+  // 최근 결과
+  const label = { posted: '✅ 댓글', liked: '💓 하트만', failed: '❌ 실패', rejected: '🙅 안 달기', skipped: '⏭ 건너뜀' }
+  const hist = all.filter((r) => r.status !== 'drafted').sort((a, b) => (b.posted_at ?? b.decided_at ?? b.at).localeCompare(a.posted_at ?? a.decided_at ?? a.at)).slice(0, 20)
+  $('#history').innerHTML = hist.length ? hist.map((r) => `<div class="done ${r.status === 'skipped' || r.status === 'rejected' ? 'muted' : ''}">
+    <div class="row"><span>${label[r.status] ?? esc(r.status)}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.posted_at ?? r.decided_at ?? r.at))}</span></div>
+    <div><a href="${esc(r.url ?? `https://m.blog.naver.com/${r.key}`)}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title)}</a></div>
+    ${r.status === 'posted' ? `<div class="sub">${esc(r.comment)}</div>` : ''}
+    ${r.reason ? `<div class="sub">${esc(r.reason)}</div>` : ''}</div>`).join('') : '<span class="sub">아직 없어요</span>'
+}
+
+const idOf = (key) => key.replace(/[^a-zA-Z0-9]/g, '_')
+function draftCard(r) {
+  const id = idOf(r.key), cands = candidatesOf(r)
+  const old = Date.now() - new Date(r.at) > 2 * 864e5
+  const phraseOpts = ['', ...data.phrases].map((p) => `<option value="${esc(p)}" ${p === r.phrase ? 'selected' : ''}>${p ? esc(p) : '(답방 멘트 없이)'}</option>`).join('')
+  return `<div class="card" id="c_${id}">
+    <div class="row"><span class="chip">${esc(r.type ?? '-')}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.at))}</span>
+      ${old ? '<span class="warn">이틀 넘은 글</span>' : ''}${r.like === '이미 누름' ? '<span class="chip">하트 이미 누름</span>' : ''}</div>
+    <div class="title"><a href="${esc(r.url ?? `https://m.blog.naver.com/${r.key}`)}" target="_blank" rel="noopener">${esc(r.title)}</a></div>
+    ${r.excerpt ? `<details><summary>본문 일부</summary><div class="excerpt">${esc(r.excerpt)}</div></details>` : ''}
+    ${cands.map((c, i) => `<label class="cand"><input type="radio" name="r_${id}" value="${i}" ${i === 0 ? 'checked' : ''}>
+      <div><div>${esc(c.body)}</div>${c.problems?.length ? `<span class="warn">⚠️ ${esc(c.problems.join(' · '))}</span>` : ''}</div></label>`).join('')}
+    <div class="final">
+      <select data-phrase>${phraseOpts}</select>
+      <textarea data-text style="margin-top:8px"></textarea>
+      <div class="count" data-count></div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label class="sub"><input type="checkbox" data-like ${r.like === '이미 누름' ? '' : 'checked'}> 하트도 누르기</label>
+      <span class="spacer"></span>
+      <button class="ghost" data-reject>안 달기</button>
+      <button data-likeonly>하트만</button>
+      <button class="primary" data-approve>승인</button>
+    </div>
+  </div>`
+}
+
+function wireCard(r) {
+  const el = $(`#c_${idOf(r.key)}`), cands = candidatesOf(r)
+  const text = el.querySelector('[data-text]'), phrase = el.querySelector('[data-phrase]'), count = el.querySelector('[data-count]')
+  const pick = () => Number(el.querySelector('input[type=radio]:checked')?.value ?? 0)
+  const compose = () => { text.value = [cands[pick()]?.body ?? '', phrase.value].filter(Boolean).join(' '); upd() }
+  const upd = () => { count.textContent = `${text.value.length}자` }
+  el.querySelectorAll('input[type=radio]').forEach((x) => x.onchange = compose)
+  phrase.onchange = compose
+  text.oninput = upd
+  compose()
+  const likeBox = el.querySelector('[data-like]')
+  const save = (action) => act(async () => {
+    const comment = action === 'post' ? text.value.trim() : ''
+    if (action === 'post' && !comment) throw new Error('댓글이 비어 있어요')
+    const path = `state/approvals/${idOf(r.key)}.json`
+    await putFile(path, { key: r.key, action, comment, phrase: action === 'post' ? phrase.value : '', like: action === 'reject' ? false : action === 'like' ? true : likeBox.checked, approved_at: new Date().toISOString() },
+      `${action === 'reject' ? '안 달기' : '승인'}: ${r.key}`)
+    if (action !== 'reject') await kickPost()
+    toast(action === 'reject' ? '안 달기로 했어요' : '승인했어요 — 곧 GitHub 서버가 답니다')
+  }, el)
+  el.querySelector('[data-approve]').onclick = () => save('post')
+  el.querySelector('[data-likeonly]').onclick = () => save('like')
+  el.querySelector('[data-reject]').onclick = () => save('reject')
+}
+
+/** 게시 워크플로 실행. 이미 대기 중인 실행이 있으면 그게 새 승인까지 처리하므로 또 부르지 않는다. */
+async function kickPost() {
+  const runs = await gh('/actions/workflows/post-run.yml/runs?per_page=5')
+  const waiting = (runs?.workflow_runs ?? []).some((x) => ['queued', 'waiting', 'pending', 'requested'].includes(x.status))
+  if (!waiting) await dispatch('post-run.yml')
+}
+
+async function act(fn, el) {
+  const btns = el ? el.querySelectorAll('button') : []
+  btns.forEach((b) => b.disabled = true)
+  try { await fn(); await sleepMs(1200); await load() }
+  catch (e) { showErr(e); btns.forEach((b) => b.disabled = false) }
+}
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
+function showErr(e) {
+  console.error(e)
+  const m = String(e.message || e)
+  toast(m.startsWith('401') ? '토큰이 만료됐거나 잘못됐어요. 아래 "연결 해제" 후 다시 등록하세요.' : m.startsWith('409') ? '방금 다른 곳에서 바뀌었어요. 새로고침 후 다시 해주세요.' : `오류: ${m}`, 5000)
+}
+
+// ── 시작 ──
+$('#make').onclick = () => act(async () => {
+  const n = Math.min(10, Math.max(1, Number($('#makeN').value) || 3))
+  const g = $('#makeG')
+  await dispatch('draft-run.yml', { count: String(n), group: g.value })
+  toast(`${g.selectedOptions[0]?.textContent ?? ''} 초안 ${n}개 만들기 시작 — 몇 분 뒤 새로고침하세요`)
+}, $('#make').parentElement)
+$('#refresh').onclick = () => load().catch(showErr)
+$('#logout').onclick = () => { Object.values(LS).forEach((k) => localStorage.removeItem(k)); location.reload() }
+$('#saveToken').onclick = async () => {
+  cfg = { token: $('#token').value.trim(), owner: $('#owner').value.trim(), repo: $('#repo').value.trim() }
+  $('#setupErr').textContent = ''
+  try {
+    const repo = await gh('')
+    if (!repo) throw new Error('저장소를 찾을 수 없어요 — 아이디·저장소 이름과 토큰의 Repository access를 확인하세요')
+    localStorage.setItem(LS.token, cfg.token); localStorage.setItem(LS.owner, cfg.owner); localStorage.setItem(LS.repo, cfg.repo)
+    start()
+  } catch (e) { $('#setupErr').textContent = String(e.message || e) }
+}
+function start() {
+  const ok = cfg.token && cfg.owner
+  $('#setup').classList.toggle('hidden', ok); $('#app').classList.toggle('hidden', !ok)
+  if (ok) load().catch(showErr)
+  else { $('#owner').value = new URLSearchParams(location.search).get('owner') || location.hostname.split('.')[0] || '' }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg.token) load().catch(showErr) })
+start()
+</script>
+</body>
+</html>
