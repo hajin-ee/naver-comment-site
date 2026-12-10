@@ -139,7 +139,16 @@
     <h2>최근 결과</h2>
     <div id="history" class="card"></div>
 
-    <p class="sub" style="margin-top:30px">한도: 하루 댓글 <span id="limC">5</span> · 하트 <span id="limL">15</span>. 넘는 승인은 다음 날 이어서 답니다.
+    <h2>하루 한도</h2>
+    <div class="card">
+      <div class="row">
+        <span>댓글</span><input id="limC" type="number" min="0" max="200" style="width:80px">
+        <span style="margin-left:8px">하트</span><input id="limL" type="number" min="0" max="500" style="width:80px">
+        <span class="spacer"></span><button id="saveLim">저장</button>
+      </div>
+      <div class="sub" id="limWarn" style="margin-top:6px">넘는 승인은 다음 날 이어서 답니다.</div>
+    </div>
+    <p class="sub" style="margin-top:30px">
       · <button class="ghost" id="logout">이 기기에서 연결 해제</button></p>
   </section>
 </main>
@@ -186,14 +195,15 @@ async function load() {
     gh('/contents/state/records.json?ref=main', { raw: true }),
     gh('/contents/state/approvals?ref=main'),
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
-    gh('/contents/config/settings.json?ref=main', { raw: true }),
+    gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'),
     gh('/actions/runs?per_page=6'),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
   data.records = recs ? JSON.parse(recs) : {}
-  data.settings = settings ? JSON.parse(settings) : {}
+  data.settingsSha = settings?.sha
+  data.settings = settings ? JSON.parse(decodeURIComponent(escape(atob(settings.content.replace(/\n/g, ''))))) : {}
   data.phrases = parsePhrases(visit || '')
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
   data.runs = runs?.workflow_runs ?? []
@@ -203,7 +213,9 @@ async function load() {
   $('#updated').textContent = `${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 기준`
   const busy = data.runs.some((r) => r.status !== 'completed')
   clearTimeout(pollTimer)
-  if (busy || data.approvals.length) pollTimer = setTimeout(() => load().catch(showErr), 30000)
+  // 열어 두면 계속 새로고침: 실행 중이면 20초, 아니면 60초. 화면을 안 보고 있으면 쉰다(돌아오면 바로 새로고침).
+  const tick = () => { if (document.hidden) pollTimer = setTimeout(tick, 5000); else load().catch((e) => { showErr(e); pollTimer = setTimeout(tick, 60000) }) }
+  pollTimer = setTimeout(tick, busy || data.approvals.length ? 20000 : 60000)
 }
 
 function parsePhrases(yaml) {
@@ -236,7 +248,16 @@ function candidatesOf(r) {
 // ── 그리기 ──
 function render() {
   const s = data.settings.limits ?? {}
-  $('#limC').textContent = s.commentsPerDay ?? 5; $('#limL').textContent = s.likesPerDay ?? 15
+  if (document.activeElement !== $('#limC')) $('#limC').value = s.commentsPerDay ?? 5
+  if (document.activeElement !== $('#limL')) $('#limL').value = s.likesPerDay ?? 15
+  const warnLim = () => {
+    const c = Number($('#limC').value), l = Number($('#limL').value)
+    $('#limWarn').innerHTML = (c > 5 || l > 15)
+      ? '<span class="warn">⚠️ 처음 정했던 안전 기준(댓글 5 · 하트 15)보다 많아요. 네이버가 기계적 활동으로 볼 위험이 커져요. 천천히 늘려 보세요.</span>'
+      : '넘는 승인은 다음 날 이어서 답니다.'
+  }
+  $('#limC').oninput = $('#limL').oninput = warnLim
+  warnLim()
   const today = kstDate(new Date().toISOString())
   const all = Object.values(data.records)
   const todays = all.filter((r) => r.posted_at && kstDate(r.posted_at) === today)
@@ -401,6 +422,13 @@ $('#make').onclick = () => act(async () => {
   await dispatch('draft-run.yml', { count: String(n), group: g.value })
   toast(`${g.selectedOptions[0]?.textContent ?? ''} 초안 ${n}개 만들기 시작 — 몇 분 뒤 새로고침하세요`)
 }, $('#make').parentElement)
+$('#saveLim').onclick = () => act(async () => {
+  const c = Math.max(0, Math.floor(Number($('#limC').value))), l = Math.max(0, Math.floor(Number($('#limL').value)))
+  if (!Number.isFinite(c) || !Number.isFinite(l)) throw new Error('숫자를 넣어주세요')
+  const next = { ...data.settings, limits: { ...data.settings.limits, commentsPerDay: c, likesPerDay: l } }
+  await putFile('config/settings.json', next, `하루 한도: 댓글 ${c} · 하트 ${l} (승인 사이트)`, data.settingsSha)
+  toast(`하루 한도를 댓글 ${c} · 하트 ${l}로 바꿨어요`)
+}, $('#saveLim').parentElement)
 $('#refresh').onclick = () => load().catch(showErr)
 $('#logout').onclick = () => { Object.values(LS).forEach((k) => localStorage.removeItem(k)); location.reload() }
 $('#saveToken').onclick = async () => {
