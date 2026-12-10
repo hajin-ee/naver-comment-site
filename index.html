@@ -252,9 +252,7 @@ function render() {
   if (document.activeElement !== $('#limL')) $('#limL').value = s.likesPerDay ?? 15
   const warnLim = () => {
     const c = Number($('#limC').value), l = Number($('#limL').value)
-    $('#limWarn').innerHTML = (c > 5 || l > 15)
-      ? '<span class="warn">⚠️ 처음 정했던 안전 기준(댓글 5 · 하트 15)보다 많아요. 네이버가 기계적 활동으로 볼 위험이 커져요. 천천히 늘려 보세요.</span>'
-      : '넘는 승인은 다음 날 이어서 답니다.'
+    $('#limWarn').innerHTML = '넘는 승인은 다음 날 이어서 답니다. 글 1개에 1~2분 걸려요.'
   }
   $('#limC').oninput = $('#limL').oninput = warnLim
   warnLim()
