@@ -155,13 +155,13 @@
     <div class="card">
       <div class="row">
         <span>자동 모드 간격</span>
-        <select id="schInt" style="width:auto"><option value="1">1시간마다</option><option value="2">2시간마다</option><option value="3">3시간마다</option><option value="4">4시간마다</option></select>
+        <select id="schInt" style="width:auto"><option value="30">30분마다</option><option value="60">1시간마다</option><option value="120">2시간마다</option><option value="180">3시간마다</option><option value="240">4시간마다</option></select>
         <span class="spacer"></span>
         <button class="ghost" id="schCopy">월요일 설정을 모든 요일에</button>
       </div>
       <div id="schDays" style="margin-top:8px"></div>
       <div class="row" style="margin-top:8px"><span class="sub" id="schEst"></span><span class="spacer"></span><button id="saveSch">저장</button></div>
-      <div class="sub" style="margin-top:4px">자동 모드는 시작 시각부터 간격마다 돌고, 수동 모드는 9시·17시에 초안만 만들어 둬요(그 시간이 활동 시간 안일 때). 사이트에서 직접 누른 실행은 시간과 상관없이 바로 돌아요.</div>
+      <div class="sub" style="margin-top:4px">자동 모드는 시작 시각부터 간격마다 돌고(새 글이 없으면 금방 끝나요), 수동 모드는 9시·17시에 초안만 만들어 둬요(그 시간이 활동 시간 안일 때). 사이트에서 직접 누른 실행은 시간과 상관없이 바로 돌아요.</div>
     </div>
     <p class="sub" style="margin-top:30px">
       · <button class="ghost" id="logout">이 기기에서 연결 해제</button></p>
@@ -295,7 +295,7 @@ function render() {
     b.onclick = () => { if (b.dataset.mode !== m) act(() => setMode(b.dataset.mode), b.parentElement) }
   })
   $('#modeDesc').innerHTML = m === 'auto'
-    ? `<b>자동</b>: 아래 '활동 시간' 안에서 ${data.settings.schedule?.intervalHours ?? 2}시간마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
+    ? `<b>자동</b>: 아래 '활동 시간' 안에서 ${(m => m < 60 ? m + '분' : m / 60 + '시간')(data.settings.schedule?.intervalMinutes ?? 120)}마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
     : `<b>수동</b>: 9시·17시쯤 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
 
   // 중단 배너
@@ -406,7 +406,7 @@ const hourOpts = (sel, from, to) => Array.from({ length: to - from + 1 }, (_, i)
 function renderSchedule() {
   if ($('#schDays').contains(document.activeElement)) return   // 고치는 중에는 다시 그리지 않는다
   const sch = data.settings.schedule ?? { intervalHours: 2, days: {} }
-  $('#schInt').value = String(sch.intervalHours ?? 2)
+  $('#schInt').value = String(sch.intervalMinutes ?? (sch.intervalHours ?? 2) * 60)
   $('#schDays').innerHTML = Object.keys(DAY_KO).map((d) => {
     const w = sch.days?.[d]
     return `<div class="dayrow ${w ? '' : 'off'}" data-day="${d}"><b>${DAY_KO[d]}</b>
@@ -425,18 +425,19 @@ function readSchedule() {
     const from = Number(row.querySelector('[data-from]').value), to = Number(row.querySelector('[data-to]').value)
     days[row.dataset.day] = row.querySelector('[data-on]').checked && to > from ? [from, to] : null
   })
-  return { ...(data.settings.schedule ?? {}), intervalHours: Number($('#schInt').value), days }
+  const { intervalHours, ...rest } = data.settings.schedule ?? {}
+  return { ...rest, intervalMinutes: Number($('#schInt').value), days }
 }
 function estimate() {
-  // 깨어나기(매시 5~23시, 19번 × 1분) + 실제 실행(회당 약 6분) — GitHub 무료는 비공개 저장소 월 2,000분
+  // 깨어나기(5~23시 30분마다 38번 × 1분) + 실제 실행(새 글 있을 때 회당 약 4분) — GitHub 무료는 비공개 저장소 월 2,000분
   const sch = readSchedule(), auto = data.mode?.mode === 'auto'
   let runs = 0
   for (const w of Object.values(sch.days)) {
     if (!w) continue
-    if (auto) for (let h = w[0]; h < w[1]; h++) { if ((h - w[0]) % sch.intervalHours === 0) runs++ }
+    if (auto) runs += Math.ceil((w[1] - w[0]) * 60 / sch.intervalMinutes)
     else runs += (sch.manualDraftHours ?? [9, 17]).filter((h) => h >= w[0] && h < w[1]).length
   }
-  const perDay = runs / 7, monthly = Math.round((19 + perDay * 6) * 30)
+  const perDay = runs / 7, monthly = Math.round((38 + perDay * 3) * 30)
   $('#schEst').innerHTML = `하루 약 ${perDay.toFixed(1)}번 실행 · 월 예상 ${monthly.toLocaleString()}분` +
     (monthly > 2000 ? ' <span class="warn">무료 2,000분 넘을 수 있어요</span>' : '')
 }
