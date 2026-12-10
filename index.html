@@ -55,6 +55,9 @@
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   #toast.show { opacity: 1; }
   .hidden { display: none !important; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
+  .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   ol { padding-left: 20px; } ol li { margin: 6px 0; }
   code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
 </style>
@@ -66,19 +69,23 @@
     <h1>댓글 승인 — 처음 설정</h1>
     <p class="sub">이 기기 브라우저에만 저장됩니다. 페이지에는 아무 데이터도 들어 있지 않고, 아래 저장소에서 직접 읽어옵니다.</p>
     <div class="card">
+      <p style="margin-top:0">이 사이트가 내 GitHub 저장소를 읽고 쓰려면 <b>열쇠(토큰)</b>가 하나 필요해요. 처음 한 번만 하면 돼요.</p>
       <ol>
-        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 토큰 만들기</a>를 엽니다 (Fine-grained token).</li>
-        <li>Token name 아무거나, Expiration은 원하는 기간(예: 90일).</li>
-        <li><b>Repository access</b> → <i>Only select repositories</i> → <code>naver-comment-cloud</code> 하나만.</li>
-        <li><b>Permissions → Repository permissions</b>에서
-          <code>Actions</code>: Read and write, <code>Contents</code>: Read and write.</li>
-        <li>Generate token → 나온 값(<code>github_pat_…</code>)을 복사해 아래에 붙여넣기.</li>
+        <li><a id="tokenLink" class="primary-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener"><b>👉 여기를 눌러 토큰 만들기 화면 열기</b></a><br>
+          <span class="sub">이름·권한은 미리 채워져 있어요. 안 채워졌으면 아래 3번을 직접 해주세요.</span></li>
+        <li><b>Repository access</b>에서 <b>Only select repositories</b>를 누르고 <code>naver-comment-cloud</code>를 고르기</li>
+        <li><b>Permissions</b>에 <code>Actions</code>, <code>Contents</code> 두 개가 있고 둘 다 <b>Read and write</b>인지 확인<br>
+          <span class="sub">없으면 Add permissions로 추가하고 오른쪽 칸을 Read and write로</span></li>
+        <li>맨 아래 초록 <b>Generate token</b> → 나온 <code>github_pat_…</code> 글자를 <b>복사</b></li>
+        <li>아래 칸에 붙여넣고 <b>연결</b></li>
       </ol>
+      <details style="margin-top:8px"><summary>아이디·저장소 (보통 그대로 두면 돼요)</summary>
       <div class="row" style="margin-top:10px">
         <input id="owner" type="text" placeholder="GitHub 아이디" style="flex:1">
         <input id="repo" type="text" placeholder="저장소" value="naver-comment-cloud" style="flex:1">
       </div>
-      <input id="token" type="password" placeholder="github_pat_…" style="margin-top:8px" autocomplete="off">
+      </details>
+      <input id="token" type="password" placeholder="여기에 github_pat_… 붙여넣기" style="margin-top:10px" autocomplete="off">
       <div class="row" style="margin-top:10px"><span class="spacer"></span><button class="primary" id="saveToken">연결</button></div>
       <p id="setupErr" class="sub" style="color:var(--bad)"></p>
     </div>
@@ -93,6 +100,14 @@
     </div>
 
     <div id="halt" class="banner bad hidden"></div>
+
+    <div class="card mode">
+      <div class="row">
+        <b>모드</b><span class="spacer"></span>
+        <div class="seg"><button data-mode="manual">✋ 수동</button><button data-mode="auto">🤖 자동</button></div>
+      </div>
+      <div class="sub" id="modeDesc" style="margin-top:6px"></div>
+    </div>
 
     <div class="stats">
       <div class="stat"><span class="sub">승인 대기</span><b id="nPending">-</b></div>
@@ -175,6 +190,8 @@ async function load() {
     gh('/contents/state/halt.json?ref=main'),
     gh('/actions/runs?per_page=6'),
   ])
+  const mode = await gh('/contents/config/mode.json?ref=main')
+  data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
   data.records = recs ? JSON.parse(recs) : {}
   data.settings = settings ? JSON.parse(settings) : {}
   data.phrases = parsePhrases(visit || '')
@@ -235,6 +252,16 @@ function render() {
   sel.value = gs.some((g) => String(g.id) === prev) ? prev : def
   sel.onchange = () => localStorage.setItem('ncc.group', sel.value)
 
+  // 모드 스위치
+  const m = data.mode.mode === 'auto' ? 'auto' : 'manual'
+  document.querySelectorAll('[data-mode]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.mode === m)
+    b.onclick = () => { if (b.dataset.mode !== m) act(() => setMode(b.dataset.mode), b.parentElement) }
+  })
+  $('#modeDesc').innerHTML = m === 'auto'
+    ? `<b>자동</b>: 하루 4번(9·13·17·21시 무렵) 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
+    : `<b>수동</b>: 하루 2번(9·17시 무렵) 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
+
   // 중단 배너
   const h = $('#halt')
   if (data.halt) {
@@ -259,7 +286,7 @@ function render() {
   $('#queued').innerHTML = queued.map((a) => {
     const r = data.records[a.key] ?? {}
     return `<div class="card"><div class="row"><span class="chip">${a.action === 'like' ? '하트만' : a.like === false ? '댓글만' : '하트 + 댓글'}</span>
-      <span class="sub">${esc(r.blogger ?? a.key)}</span><span class="spacer"></span>
+      ${a.auto ? '<span class="chip">🤖 자동</span>' : ''}<span class="sub">${esc(r.blogger ?? a.key)}</span><span class="spacer"></span>
       <button class="ghost" data-cancel="${esc(a.key)}">취소</button></div>
       <div class="title">${esc(r.title ?? '')}</div>${a.comment ? `<div>${esc(a.comment)}</div>` : ''}</div>`
   }).join('')
@@ -279,7 +306,7 @@ function render() {
   const label = { posted: '✅ 댓글', liked: '💓 하트만', failed: '❌ 실패', rejected: '🙅 안 달기', skipped: '⏭ 건너뜀' }
   const hist = all.filter((r) => r.status !== 'drafted').sort((a, b) => (b.posted_at ?? b.decided_at ?? b.at).localeCompare(a.posted_at ?? a.decided_at ?? a.at)).slice(0, 20)
   $('#history').innerHTML = hist.length ? hist.map((r) => `<div class="done ${r.status === 'skipped' || r.status === 'rejected' ? 'muted' : ''}">
-    <div class="row"><span>${label[r.status] ?? esc(r.status)}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.posted_at ?? r.decided_at ?? r.at))}</span></div>
+    <div class="row"><span>${label[r.status] ?? esc(r.status)}${r.auto ? ' 🤖' : ''}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.posted_at ?? r.decided_at ?? r.at))}</span></div>
     <div><a href="${esc(r.url ?? `https://m.blog.naver.com/${r.key}`)}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title)}</a></div>
     ${r.status === 'posted' ? `<div class="sub">${esc(r.comment)}</div>` : ''}
     ${r.reason ? `<div class="sub">${esc(r.reason)}</div>` : ''}</div>`).join('') : '<span class="sub">아직 없어요</span>'
@@ -292,7 +319,7 @@ function draftCard(r) {
   const phraseOpts = ['', ...data.phrases].map((p) => `<option value="${esc(p)}" ${p === r.phrase ? 'selected' : ''}>${p ? esc(p) : '(답방 멘트 없이)'}</option>`).join('')
   return `<div class="card" id="c_${id}">
     <div class="row"><span class="chip">${esc(r.type ?? '-')}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.at))}</span>
-      ${old ? '<span class="warn">이틀 넘은 글</span>' : ''}${r.like === '이미 누름' ? '<span class="chip">하트 이미 누름</span>' : ''}</div>
+      ${old ? '<span class="warn">이틀 넘은 글</span>' : ''}${r.auto_note ? `<span class="warn">${esc(r.auto_note)}</span>` : ''}${r.like === '이미 누름' ? '<span class="chip">하트 이미 누름</span>' : ''}</div>
     <div class="title"><a href="${esc(r.url ?? `https://m.blog.naver.com/${r.key}`)}" target="_blank" rel="noopener">${esc(r.title)}</a></div>
     ${r.excerpt ? `<details><summary>본문 일부</summary><div class="excerpt">${esc(r.excerpt)}</div></details>` : ''}
     ${cands.map((c, i) => `<label class="cand"><input type="radio" name="r_${id}" value="${i}" ${i === 0 ? 'checked' : ''}>
@@ -337,6 +364,16 @@ function wireCard(r) {
   el.querySelector('[data-reject]').onclick = () => save('reject')
 }
 
+async function setMode(mode) {
+  if (mode === 'auto' && !Object.values(data.records).some((r) => r.status === 'posted')) {
+    toast('먼저 수동으로 1건 달아서 잘 되는지 확인한 뒤 자동을 켜 주세요', 5000)
+    return
+  }
+  await putFile('config/mode.json', { mode, _comment: 'manual=사람이 고른 것만 / auto=검사 통과 후보를 대신 승인. 승인 사이트 스위치가 바꾼다.', changed_at: new Date().toISOString() },
+    `모드: ${mode === 'auto' ? '자동' : '수동'} (승인 사이트)`, data.mode.sha)
+  toast(mode === 'auto' ? '자동 모드로 바꿨어요 🤖' : '수동 모드로 바꿨어요 ✋')
+}
+
 /** 게시 워크플로 실행. 이미 대기 중인 실행이 있으면 그게 새 승인까지 처리하므로 또 부르지 않는다. */
 async function kickPost() {
   const runs = await gh('/actions/workflows/post-run.yml/runs?per_page=5')
@@ -376,11 +413,20 @@ $('#saveToken').onclick = async () => {
     start()
   } catch (e) { $('#setupErr').textContent = String(e.message || e) }
 }
+function tokenUrl(owner) {
+  // GitHub fine-grained 토큰 미리 채우기 (지원 안 되는 값은 무시된다)
+  const q = new URLSearchParams({ name: '댓글 승인 사이트', description: 'naver-comment-cloud 승인 사이트 전용', expires_in: '90', contents: 'write', actions: 'write' })
+  if (owner) q.set('target_name', owner)
+  return `https://github.com/settings/personal-access-tokens/new?${q}`
+}
 function start() {
   const ok = cfg.token && cfg.owner
   $('#setup').classList.toggle('hidden', ok); $('#app').classList.toggle('hidden', !ok)
   if (ok) load().catch(showErr)
-  else { $('#owner').value = new URLSearchParams(location.search).get('owner') || location.hostname.split('.')[0] || '' }
+  else {
+    $('#owner').value = new URLSearchParams(location.search).get('owner') || (location.hostname.endsWith('github.io') ? location.hostname.split('.')[0] : '')
+    $('#tokenLink').href = tokenUrl($('#owner').value)
+  }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg.token) load().catch(showErr) })
 start()
