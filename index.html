@@ -127,7 +127,17 @@
         <span class="spacer"></span>
         <button id="make">만들기</button>
       </div>
-      <div class="sub" style="margin-top:6px">글마다 후보 3개를 만듭니다. 몇 분 걸려요. 아무것도 누르거나 달지 않습니다.</div>
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="optVisit"> <span>답방 멘트 붙이기 <span class="sub">(끄면 아래 초안 전부 멘트 없이 나와요. 자동 모드는 항상 안 붙여요)</span></span></label>
+      <div class="sub" style="margin-top:6px">글마다 댓글 후보 3개를 만듭니다. 읽으면서 하트는 바로 눌러요(아래 설정). 댓글은 고른 것만 달아요.</div>
+      <div class="row" style="margin-top:10px">
+        <span>댓글 없이 하트만</span>
+        <input id="heartN" type="number" min="1" max="30" value="20" style="width:70px">
+        <span>개</span>
+        <span class="spacer"></span>
+        <button id="hearts">💓 하트만 누르기</button>
+      </div>
+      <div class="sub" style="margin-top:6px">위에서 고른 그룹의 새 글에 하트만 눌러요. 글 1개에 20~30초. 부고·투병 같은 글은 건너뛰어요.</div>
+      <div class="warn hidden" id="likeBlock" style="margin-top:8px"></div>
       <div id="runs" class="runs" style="margin-top:8px"></div>
     </div>
 
@@ -150,6 +160,10 @@
         <span class="spacer"></span><button id="saveLim">저장</button>
       </div>
       <div class="sub" id="limWarn" style="margin-top:6px">넘는 승인은 다음 날 이어서 답니다.</div>
+    </div>
+    <h2>기본 동작</h2>
+    <div class="card">
+      <label class="row"><input type="checkbox" id="optLikeRead"> <span>글을 읽으면서 하트 바로 누르기 <span class="sub">(댓글을 안 달아도 하트는 눌러요)</span></span></label>
     </div>
     <h2>활동 시간 (한국 시간)</h2>
     <div class="card">
@@ -206,13 +220,14 @@ const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, 
 // ── 데이터 ──
 async function load() {
   $('#updated').textContent = '불러오는 중…'
-  const [recs, appr, visit, settings, halt, runs] = await Promise.all([
+  const [recs, appr, visit, settings, halt, runs, likeBlock] = await Promise.all([
     gh('/contents/state/records.json?ref=main', { raw: true }),
     gh('/contents/state/approvals?ref=main'),
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
     gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'),
     gh('/actions/runs?per_page=6'),
+    gh('/contents/state/like-block.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
@@ -222,6 +237,7 @@ async function load() {
   data.phrases = parsePhrases(visit || '')
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
   data.runs = runs?.workflow_runs ?? []
+  try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
   render()
@@ -275,7 +291,7 @@ function render() {
   const all = Object.values(data.records)
   const todays = all.filter((r) => r.posted_at && kstDate(r.posted_at) === today)
   $('#nComments').textContent = `${todays.filter((r) => ['posted', 'unconfirmed'].includes(r.comment_result)).length}/${s.commentsPerDay ?? 5}`
-  $('#nLikes').textContent = `${todays.filter((r) => r.like_result === 'clicked').length}/${s.likesPerDay ?? 15}`
+  $('#nLikes').textContent = `${all.filter((r) => r.like_result === 'clicked' && (r.liked_at || r.posted_at) && kstDate(r.liked_at || r.posted_at) === today).length}/${s.likesPerDay ?? 15}`
 
   // 이웃 그룹 선택 (config/settings.json feed.groups)
   const sel = $('#makeG'), prev = sel.value || localStorage.getItem('ncc.group')
@@ -288,6 +304,15 @@ function render() {
 
   renderSchedule()
 
+  // 기본 동작 스위치 + 하트 쉬는 중 안내
+  const visitOn = data.settings.visit?.enabled !== false, likeRead = data.settings.likes?.onRead !== false
+  $('#optVisit').checked = visitOn; $('#optLikeRead').checked = likeRead
+  $('#optVisit').onchange = (e) => act(() => saveOpt({ visit: { ...data.settings.visit, enabled: e.target.checked } }, `답방 멘트 ${e.target.checked ? '켬' : '끔'}`), e.target.parentElement)
+  $('#optLikeRead').onchange = (e) => act(() => saveOpt({ likes: { ...data.settings.likes, onRead: e.target.checked } }, `읽으면서 하트 ${e.target.checked ? '켬' : '끔'}`), e.target.parentElement)
+  const lb = data.likeBlock && new Date(data.likeBlock.until) > new Date() ? data.likeBlock : null
+  $('#likeBlock').classList.toggle('hidden', !lb)
+  if (lb) $('#likeBlock').textContent = `🚫 네이버가 하트를 받지 않아서 ${new Date(lb.until).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}까지 하트는 쉬어요. 댓글은 계속 달아요.`
+
   // 모드 스위치
   const m = data.mode.mode === 'auto' ? 'auto' : 'manual'
   document.querySelectorAll('[data-mode]').forEach((b) => {
@@ -296,7 +321,7 @@ function render() {
   })
   $('#modeDesc').innerHTML = m === 'auto'
     ? `<b>자동</b>: 아래 '활동 시간' 안에서 ${(m => m < 60 ? m + '분' : m / 60 + '시간')(data.settings.schedule?.intervalMinutes ?? 120)}마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
-    : `<b>수동</b>: 9시·17시쯤 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
+    : `<b>수동</b>: 9시·17시쯤 새 글을 읽어 하트를 누르고 초안을 만들어 둬요. 댓글은 여기서 직접 고른 것만 달아요.`
 
   // 중단 배너
   const h = $('#halt')
@@ -356,7 +381,8 @@ const idOf = (key) => key.replace(/[^a-zA-Z0-9]/g, '_')
 function draftCard(r) {
   const id = idOf(r.key), cands = candidatesOf(r)
   const old = Date.now() - new Date(r.at) > 2 * 864e5
-  const phraseOpts = ['', ...data.phrases].map((p) => `<option value="${esc(p)}" ${p === r.phrase ? 'selected' : ''}>${p ? esc(p) : '(답방 멘트 없이)'}</option>`).join('')
+  const wantPhrase = data.settings.visit?.enabled === false ? '' : r.phrase   // 답방 멘트를 일괄로 껐으면 예전 초안에서도 기본은 '없이'
+  const phraseOpts = ['', ...data.phrases].map((p) => `<option value="${esc(p)}" ${p === wantPhrase ? 'selected' : ''}>${p ? esc(p) : '(답방 멘트 없이)'}</option>`).join('')
   return `<div class="card" id="c_${id}">
     <div class="row"><span class="chip">${esc(r.type ?? '-')}</span><span class="sub">${esc(r.blogger)} · ${esc(ago(r.at))}</span>
       ${old ? '<span class="warn">이틀 넘은 글</span>' : ''}${r.auto_note ? `<span class="warn">${esc(r.auto_note)}</span>` : ''}${r.like === '이미 누름' ? '<span class="chip">하트 이미 누름</span>' : ''}</div>
@@ -498,6 +524,17 @@ $('#make').onclick = () => act(async () => {
   await dispatch('draft-run.yml', { count: String(n), group: g.value })
   toast(`${g.selectedOptions[0]?.textContent ?? ''} 초안 ${n}개 만들기 시작 — 몇 분 뒤 새로고침하세요`)
 }, $('#make').parentElement)
+$('#hearts').onclick = () => act(async () => {
+  const n = Math.min(30, Math.max(1, Number($('#heartN').value) || 20))
+  const g = $('#makeG')
+  await dispatch('draft-run.yml', { count: String(n), group: g.value, likes_only: 'true' })
+  toast(`${g.selectedOptions[0]?.textContent ?? ''} 새 글 ${n}개에 하트 누르기 시작`)
+}, $('#hearts').parentElement)
+async function saveOpt(patch, message) {
+  const next = { ...data.settings, ...patch }
+  await putFile('config/settings.json', next, `${message} (승인 사이트)`, data.settingsSha)
+  toast(`${message} — 다음 실행부터 적용돼요`)
+}
 $('#saveLim').onclick = () => act(async () => {
   const c = Math.max(0, Math.floor(Number($('#limC').value))), l = Math.max(0, Math.floor(Number($('#limL').value)))
   if (!Number.isFinite(c) || !Number.isFinite(l)) throw new Error('숫자를 넣어주세요')
