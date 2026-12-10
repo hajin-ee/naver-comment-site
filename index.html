@@ -278,7 +278,7 @@ function render() {
     b.onclick = () => { if (b.dataset.mode !== m) act(() => setMode(b.dataset.mode), b.parentElement) }
   })
   $('#modeDesc').innerHTML = m === 'auto'
-    ? `<b>자동</b>: 하루 4번(9·13·17·21시 무렵) 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
+    ? `<b>자동</b>: 9시부터 21시까지 2시간마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
     : `<b>수동</b>: 하루 2번(9·17시 무렵) 초안만 만들어 두고, 여기서 직접 고른 것만 달아요.`
 
   // 중단 배너
