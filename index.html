@@ -115,8 +115,9 @@
     <div class="stats">
       <div class="stat"><span class="sub">승인 대기</span><b id="nPending">-</b></div>
       <div class="stat"><span class="sub">오늘 댓글</span><b id="nComments">-</b></div>
-      <div class="stat"><span class="sub">오늘 하트</span><b id="nLikes">-</b></div>
+      <div class="stat"><span class="sub">오늘 하트</span><b id="nLikes">-</b><span class="sub" id="nLikesSub"></span></div>
     </div>
+    <div class="sub" id="byHour" style="margin-top:6px"></div>
 
     <div class="card" style="margin-top:12px">
       <div class="row">
@@ -292,7 +293,20 @@ function render() {
   const all = Object.values(data.records)
   const todays = all.filter((r) => r.posted_at && kstDate(r.posted_at) === today)
   $('#nComments').textContent = `${todays.filter((r) => ['posted', 'unconfirmed'].includes(r.comment_result)).length}/${s.commentsPerDay ?? 5}`
-  $('#nLikes').textContent = `${all.filter((r) => r.like_result === 'clicked' && (r.liked_at || r.posted_at) && kstDate(r.liked_at || r.posted_at) === today).length}/${s.likesPerDay ?? 15}`
+  // 하트: 에이전트가 누른 것 + 에이전트가 실패해서 사용자가 직접 누른 것(like_result 'manual')
+  const likeAt = (r) => r.liked_at || r.posted_at
+  const agentL = all.filter((r) => r.like_result === 'clicked' && likeAt(r) && kstDate(likeAt(r)) === today)
+  const manualL = all.filter((r) => r.like_result === 'manual' && r.posted_at && kstDate(r.posted_at) === today).length
+  $('#nLikes').textContent = `${agentL.length + manualL}/${s.likesPerDay ?? 15}`
+  $('#nLikesSub').textContent = `에이전트 ${agentL.length} · 직접 ${manualL}`
+  // 시간별: 오늘 몇 시에 댓글·하트를 몇 개 했는지
+  const hourOf = (iso) => Number(new Date(iso).toLocaleString('en-US', { timeZone: 'Asia/Seoul', hour: 'numeric', hourCycle: 'h23' }))
+  const byHour = {}
+  for (const r of todays) if (['posted', 'unconfirmed'].includes(r.comment_result)) (byHour[hourOf(r.posted_at)] ??= { c: 0, l: 0 }).c++
+  for (const r of agentL) (byHour[hourOf(likeAt(r))] ??= { c: 0, l: 0 }).l++
+  $('#byHour').innerHTML = Object.keys(byHour).length
+    ? '시간별 · ' + Object.keys(byHour).map(Number).sort((a, b) => a - b).map((h) => `<b>${h}시</b> 댓글 ${byHour[h].c} 하트 ${byHour[h].l}`).join(' · ')
+    : ''
 
   // 이웃 그룹 선택 (config/settings.json feed.groups)
   const sel = $('#makeG'), prev = sel.value || localStorage.getItem('ncc.group')
