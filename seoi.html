@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>서로이웃 추가</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --card: #fff; --ink: #1d2420; --sub: #6b746e; --line: #e3e6e1;
+    --accent: #03a94d; --accent-ink: #fff; --warn: #b26b00; --warn-bg: #fff6e5; --bad: #c0392b; --chip: #eef1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121513; --card: #1b1f1c; --ink: #e8ece9; --sub: #9aa39d; --line: #2c322e;
+      --accent: #2ec26a; --accent-ink: #08130c; --warn: #f0b25a; --warn-bg: #2b2414; --bad: #ff7a6b; --chip: #252a26; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 120px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--sub); font-weight: 600; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+  .title { font-weight: 600; margin: 6px 0 4px; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a::after { content: " ↗"; color: var(--sub); font-weight: 400; }
+  details summary { cursor: pointer; color: var(--sub); font-size: 13px; }
+  .excerpt { white-space: pre-wrap; font-size: 13px; color: var(--sub); margin: 6px 0 0; max-height: 220px; overflow: auto; }
+  label.cand { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; cursor: pointer; }
+  label.cand:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  label.cand input { margin-top: 4px; accent-color: var(--accent); }
+  .warn { color: var(--warn); background: var(--warn-bg); font-size: 12px; border-radius: 6px; padding: 2px 7px; margin-top: 4px; display: inline-block; }
+  textarea, select, input[type=text], input[type=password], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  textarea { min-height: 76px; resize: vertical; }
+  .final { margin-top: 10px; }
+  .count { font-size: 12px; color: var(--sub); text-align: right; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.ghost { border-color: transparent; color: var(--sub); }
+  button:disabled { opacity: .5; cursor: default; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
+  .banner.info { background: var(--chip); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; font-variant-numeric: tabular-nums; }
+  .runs { font-size: 13px; }
+  .runs a { color: var(--sub); }
+  .done { font-size: 13px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .muted { opacity: .55; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .hidden { display: none !important; }
+  .dayrow { display: grid; grid-template-columns: 44px 70px 1fr 18px 1fr; gap: 6px; align-items: center; padding: 4px 0; }
+  .dayrow select { padding: 6px; }
+  .dayrow.off select { opacity: .35; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
+  .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  ol { padding-left: 20px; } ol li { margin: 6px 0; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
+</style>
+<style>
+  .bar { height: 10px; background: var(--chip); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .item { font-size: 13px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .item a { color: inherit; }
+  .item .why { color: var(--sub); font-size: 12px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .nav { font-size: 13px; margin-bottom: 6px; }
+  .nav a { color: var(--sub); margin-right: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="nav"><a href="./">💬 댓글 승인</a><b>🤝 서로이웃 추가</b></div>
+
+  <section id="setup" class="hidden">
+    <h1>서로이웃 추가</h1>
+    <div class="banner info">댓글 승인 페이지에서 먼저 연결해 주세요. 같은 토큰을 써요.<br>
+      토큰의 <b>Repository access</b>에 <code>reviewnote-seoi</code>도 들어 있어야 해요 (Contents·Actions: Read and write).<br><br>
+      <a href="./">👉 댓글 승인 페이지로</a></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="row">
+      <div><h1>서로이웃 추가</h1><div class="sub" id="updated"></div></div>
+      <span class="spacer"></span><button id="refresh">새로고침</button>
+    </div>
+
+    <div id="haltBox"></div>
+
+    <div class="card">
+      <div class="row"><b>목표</b><span class="spacer"></span><span class="sub" id="goalTxt"></span></div>
+      <div class="bar"><i id="goalBar" style="width:0"></i></div>
+      <div class="stats">
+        <div class="stat"><span class="sub">오늘 신청</span><b id="nToday">–</b><span class="sub" id="nCap"></span></div>
+        <div class="stat"><span class="sub">신청 대기</span><b id="nQueue">–</b><span class="sub">판정 통과</span></div>
+        <div class="stat"><span class="sub">판정 전</span><b id="nNew">–</b><span class="sub">게시판에서 모음</span></div>
+      </div>
+      <div class="sub" id="byDay" style="margin-top:10px"></div>
+    </div>
+
+    <h2>설정</h2>
+    <div class="card">
+      <div class="row">
+        <label style="flex:1">하루 신청 한도<input id="cap" type="number" min="0" max="100" step="5"></label>
+        <label style="flex:1">최종 목표<input id="goal" type="number" min="0" step="100"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label><input type="checkbox" id="paused"> 일시정지 (알람이 와도 쉼)</label>
+        <span class="spacer"></span><button class="primary" id="save">저장</button>
+      </div>
+      <div class="sub" style="margin-top:8px">네이버 서로이웃 신청은 하루 100건이 상한이에요. 한도가 크면 GitHub 사용 시간도 늘어요 (신청 1건 ≈ 1.5분).</div>
+      <div class="row" style="margin-top:10px"><button id="runNow">지금 10건 신청 실행</button><span class="sub" id="runs"></span></div>
+    </div>
+
+    <h2>목록</h2>
+    <div class="tabs" id="tabs"></div>
+    <div class="card" id="list"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'reviewnote-seoi' }
+let D = { blogs: {}, settings: {}, halt: null, runs: [] }, tab = 'requested', dirty = false
+function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
+async function gh(path, { method = 'GET', body, raw = false } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, { method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined })
+  if (res.status === 404 && method === 'GET') return null
+  if (!res.ok) throw new Error(`${res.status} ${(await res.json().catch(() => ({}))).message || res.statusText}`)
+  if (res.status === 204) return true
+  return raw ? res.text() : res.json()
+}
+const dec = (c) => JSON.parse(decodeURIComponent(escape(atob(c.replace(/\n/g, '')))))
+const b64 = (str) => { const b = new TextEncoder().encode(str); let s = ''; b.forEach((x) => { s += String.fromCharCode(x) }); return btoa(s) }
+const day = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+const kst = (d) => new Date(d).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const isSkip = (b) => b.status === 'skipped' || b.status === 'unconfirmed'
+
+async function load() {
+  $('#updated').textContent = '불러오는 중…'
+  const [st, set, halt, runs] = await Promise.all([
+    gh('/contents/state/seoi.json?ref=main', { raw: true }), gh('/contents/config/settings.json?ref=main'),
+    gh('/contents/state/halt.json?ref=main'), gh('/actions/runs?per_page=4'),
+  ])
+  if (st === null && set === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없어요 — 토큰의 Repository access에 이 저장소를 추가해 주세요')
+  D.blogs = st ? JSON.parse(st).blogs : {}
+  D.settings = set ? dec(set.content) : {}
+  D.halt = halt ? { sha: halt.sha, ...dec(halt.content) } : null
+  D.runs = runs?.workflow_runs ?? []
+  render()
+  $('#updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+}
+
+function render() {
+  const s = D.settings.seoi ?? {}, all = Object.values(D.blogs), today = day(Date.now())
+  const req = all.filter((b) => b.status === 'requested')
+  const todayN = req.filter((b) => b.requested_at && day(b.requested_at) === today).length
+  const goal = s.goal ?? 2000
+  $('#goalTxt').textContent = `${req.length.toLocaleString()} / ${goal.toLocaleString()}명 신청`
+  $('#goalBar').style.width = Math.min(100, req.length / (goal || 1) * 100).toFixed(1) + '%'
+  $('#nToday').textContent = todayN
+  $('#nCap').textContent = '한도 ' + (s.requestsPerDay ?? 0)
+  $('#nQueue').textContent = all.filter((b) => b.status === 'screened').length
+  $('#nNew').textContent = all.filter((b) => b.status === 'new').length
+  const by = {}
+  for (const b of req) if (b.requested_at) { const d = day(b.requested_at).slice(5); by[d] = (by[d] || 0) + 1 }
+  $('#byDay').textContent = '날짜별 · ' + Object.entries(by).sort().reverse().slice(0, 7).map(([d, n]) => `${d} ${n}건`).join(' · ')
+  if (!dirty) { $('#cap').value = s.requestsPerDay ?? 0; $('#goal').value = goal; $('#paused').checked = !!s.paused }
+  $('#haltBox').innerHTML = D.halt ? `<div class="banner bad"><b>🛑 멈춤</b> — ${esc(D.halt.reason)}<br><span class="sub">${kst(D.halt.at)}</span>
+    <div class="row" style="margin-top:8px"><span class="spacer"></span><button id="clearHalt">확인했어요 — 다시 켜기</button></div></div>` : ''
+  if (D.halt) $('#clearHalt').onclick = () => clearHalt().catch((e) => toast(e.message, 5000))
+  const r = D.runs[0]
+  $('#runs').textContent = r ? ` 최근 실행 ${kst(r.created_at)} · ${r.status === 'completed' ? (r.conclusion === 'success' ? '완료' : '실패') : '진행 중'}` : ''
+  const tabs = [['requested', '신청함'], ['screened', '대기'], ['excluded', '제외'], ['skipped', '건너뜀'], ['new', '판정 전']]
+  const inTab = (b, k) => k === 'skipped' ? isSkip(b) : b.status === k
+  $('#tabs').innerHTML = tabs.map(([k, n]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${n} ${all.filter((b) => inTab(b, k)).length}</button>`).join('')
+  document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.k; render() } })
+  const when = (b) => String(b.requested_at || b.screened_at || b.posted_at || '')
+  const rows = all.filter((b) => inTab(b, tab)).sort((a, b) => when(b).localeCompare(when(a)))
+  $('#list').innerHTML = rows.length ? rows.slice(0, 300).map((b) => `<div class="item"><a href="https://m.blog.naver.com/${esc(b.blogId)}" target="_blank" rel="noopener"><b>${esc(b.blogTitle || b.nick || b.blogId)}</b></a>
+    ${b.type ? `<span class="chip">${esc(b.type)}</span>` : ''} <span class="sub">${when(b) ? kst(when(b)) : ''}</span>
+    ${tab === 'requested' ? '' : `<div class="why">${esc(b.request_reason || b.reason || '')}</div>`}</div>`).join('') : '<div class="sub">없음</div>'
+}
+
+async function save() {
+  const set = await gh('/contents/config/settings.json?ref=main'); const cur = dec(set.content)
+  cur.seoi.requestsPerDay = Math.max(0, Math.min(100, Number($('#cap').value) || 0))
+  cur.seoi.goal = Math.max(0, Number($('#goal').value) || 0)
+  cur.seoi.paused = $('#paused').checked
+  await gh('/contents/config/settings.json', { method: 'PUT', body: { message: '서이추 설정 (사이트)', content: b64(JSON.stringify(cur, null, 2) + '\n'), sha: set.sha, branch: 'main' } })
+  dirty = false; toast('저장했어요'); load()
+}
+async function clearHalt() {
+  if (!confirm('멈춘 이유를 확인했고 다시 켤까요?')) return
+  await gh('/contents/state/halt.json', { method: 'DELETE', body: { message: '서이추 중단 해제 (사이트, 사용자)', sha: D.halt.sha, branch: 'main' } })
+  toast('다시 켰어요'); load()
+}
+async function runNow() {
+  await gh('/actions/workflows/seoi-run.yml/dispatches', { method: 'POST', body: { ref: 'main', inputs: { screen: '10', requests: '10' } } })
+  toast('실행을 요청했어요 (1~2분 뒤 시작)')
+}
+['#cap', '#goal', '#paused'].forEach((s) => $(s).addEventListener('input', () => { dirty = true }))
+$('#save').onclick = () => save().catch((e) => toast(e.message, 5000))
+$('#refresh').onclick = () => load().catch((e) => toast(e.message, 5000))
+$('#runNow').onclick = () => runNow().catch((e) => toast(e.message, 5000))
+if (cfg.token && cfg.owner) {
+  $('#app').classList.remove('hidden')
+  load().catch((e) => { $('#updated').textContent = ''; $('#haltBox').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
+  setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 60000)
+} else $('#setup').classList.remove('hidden')
+</script>
+</body>
+</html>
