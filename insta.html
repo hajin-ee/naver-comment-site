@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>인스타 맞팔</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --card: #fff; --ink: #1d2420; --sub: #6b746e; --line: #e3e6e1;
+    --accent: #03a94d; --accent-ink: #fff; --warn: #b26b00; --warn-bg: #fff6e5; --bad: #c0392b; --chip: #eef1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121513; --card: #1b1f1c; --ink: #e8ece9; --sub: #9aa39d; --line: #2c322e;
+      --accent: #2ec26a; --accent-ink: #08130c; --warn: #f0b25a; --warn-bg: #2b2414; --bad: #ff7a6b; --chip: #252a26; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 120px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--sub); font-weight: 600; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+  .title { font-weight: 600; margin: 6px 0 4px; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a::after { content: " ↗"; color: var(--sub); font-weight: 400; }
+  details summary { cursor: pointer; color: var(--sub); font-size: 13px; }
+  .excerpt { white-space: pre-wrap; font-size: 13px; color: var(--sub); margin: 6px 0 0; max-height: 220px; overflow: auto; }
+  label.cand { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; cursor: pointer; }
+  label.cand:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  label.cand input { margin-top: 4px; accent-color: var(--accent); }
+  .warn { color: var(--warn); background: var(--warn-bg); font-size: 12px; border-radius: 6px; padding: 2px 7px; margin-top: 4px; display: inline-block; }
+  textarea, select, input[type=text], input[type=password], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  textarea { min-height: 76px; resize: vertical; }
+  .final { margin-top: 10px; }
+  .count { font-size: 12px; color: var(--sub); text-align: right; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.ghost { border-color: transparent; color: var(--sub); }
+  button:disabled { opacity: .5; cursor: default; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
+  .banner.info { background: var(--chip); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; font-variant-numeric: tabular-nums; }
+  .runs { font-size: 13px; }
+  .runs a { color: var(--sub); }
+  .done { font-size: 13px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .muted { opacity: .55; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .hidden { display: none !important; }
+  .dayrow { display: grid; grid-template-columns: 44px 70px 1fr 18px 1fr; gap: 6px; align-items: center; padding: 4px 0; }
+  .dayrow select { padding: 6px; }
+  .dayrow.off select { opacity: .35; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
+  .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  ol { padding-left: 20px; } ol li { margin: 6px 0; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
+</style>
+<style>
+  .bar { height: 10px; background: var(--chip); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .item { font-size: 13px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .item a { color: inherit; }
+  .item .why { color: var(--sub); font-size: 12px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .nav { font-size: 13px; margin-bottom: 6px; }
+  .nav a { color: var(--sub); margin-right: 12px; }
+</style>
+<style>a.btn{display:inline-block;padding:7px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit;font-size:13px;margin-left:6px;white-space:nowrap}a.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}.item button{margin-left:6px}</style>
+</head>
+<body>
+<main>
+  <div class="nav"><a href="./">💬 댓글 승인</a><a href="./seoi.html">🤝 서로이웃 추가</a><b>📸 인스타 맞팔</b></div>
+
+  <section id="setup" class="hidden">
+    <h1>인스타 맞팔</h1>
+    <div class="banner info">댓글 승인 페이지에서 먼저 연결해 주세요. 같은 토큰을 써요.<br><br><a href="./">👉 댓글 승인 페이지로</a></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="row">
+      <div><h1>인스타 맞팔</h1><div class="sub" id="updated"></div></div>
+      <span class="spacer"></span><button id="refresh">새로고침</button>
+    </div>
+
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><span class="sub">오늘 팔로우</span><b id="nToday">–</b><span class="sub">권장 하루 40개 이하</span></div>
+        <div class="stat"><span class="sub">할 일</span><b id="nTodo">–</b><span class="sub">게시판에서 모음</span></div>
+        <div class="stat"><span class="sub">팔로우함</span><b id="nDone">–</b><span class="sub">누적</span></div>
+      </div>
+      <div class="sub" style="margin-top:10px">
+        <b>열기</b>를 누르면 인스타 앱(또는 새 탭)에서 그 계정이 열려요 → 거기서 <b>팔로우</b>를 누르고 돌아오면 돼요.<br>
+        열기를 누른 계정은 자동으로 "팔로우함"으로 옮겨져요. 안 눌렀으면 그 탭에서 되돌리면 돼요.<br>
+        한꺼번에 너무 많이 누르면 인스타가 팔로우를 잠깐 막을 수 있어요. 한 번에 10~20개씩, 시간 두고 나눠 하세요.
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs"></div>
+    <div class="card" id="list"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'reviewnote-seoi' }
+const DONE_PATH = 'state/insta-done.json' // 이 페이지만 쓰는 파일 — 에이전트 기록(insta.json)과 부딪히지 않게 분리
+let accounts = {}, done = {}, doneSha = null, tab = 'todo', saveTimer = null, saving = false
+function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
+async function gh(path, { method = 'GET', body, raw = false } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, { method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined })
+  if (res.status === 404 && method === 'GET') return null
+  if (!res.ok) { const e = new Error(`${res.status} ${(await res.json().catch(() => ({}))).message || res.statusText}`); e.status = res.status; throw e }
+  return raw ? res.text() : res.json()
+}
+const dec = (c) => JSON.parse(decodeURIComponent(escape(atob(c.replace(/\n/g, '')))))
+const b64 = (str) => { const b = new TextEncoder().encode(str); let s = ''; b.forEach((x) => { s += String.fromCharCode(x) }); return btoa(s) }
+const day = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+const kst = (d) => new Date(d).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+async function load() {
+  $('#updated').textContent = '불러오는 중…'
+  const [a, d] = await Promise.all([gh('/contents/state/insta.json?ref=main', { raw: true }), gh(`/contents/${DONE_PATH}?ref=main`)])
+  if (a === null && d === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없거나 아직 모은 계정이 없어요')
+  accounts = a ? JSON.parse(a).accounts : {}
+  if (!saveTimer && !saving) { done = d ? dec(d.content) : {}; doneSha = d?.sha ?? null }
+  render()
+  $('#updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+}
+
+function render() {
+  const all = Object.values(accounts), today = day(Date.now())
+  const st = (h) => done[h]?.s ?? 'todo'
+  const counts = { todo: 0, followed: 0, skipped: 0 }
+  for (const x of all) counts[st(x.handle)]++
+  $('#nToday').textContent = Object.values(done).filter((v) => v.s === 'followed' && day(v.at) === today).length
+  $('#nTodo').textContent = counts.todo
+  $('#nDone').textContent = counts.followed
+  const tabs = [['todo', '할 일'], ['followed', '팔로우함'], ['skipped', '건너뜀']]
+  $('#tabs').innerHTML = tabs.map(([k, n]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${n} ${counts[k]}</button>`).join('')
+  document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.k; render() } })
+  const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(done[x.handle]?.at || '')
+  const rows = all.filter((x) => st(x.handle) === tab).sort((a, b) => when(b).localeCompare(when(a)))
+  $('#list').innerHTML = rows.length ? rows.slice(0, 200).map((x) => `<div class="item" data-h="${esc(x.handle)}">
+    <div class="row"><div style="flex:1;min-width:0"><b>@${esc(x.handle)}</b> <span class="sub">${esc(x.nick)} · ${x.posted_at ? kst(x.posted_at) : ''}</span>
+      ${x.excerpt ? `<div class="why">${esc(x.excerpt.slice(0, 80))}</div>` : ''}</div>
+      ${tab === 'todo'
+        ? `<a class="btn primary" data-act="open" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">열기</a><button data-act="skip">건너뛰기</button>`
+        : `<a class="btn" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">보기</a><button data-act="undo">되돌리기</button>`}
+    </div></div>`).join('') : `<div class="sub">${tab === 'todo' ? '할 일이 없어요. 에이전트가 매시간 게시판에서 새 계정을 모아요.' : '없음'}</div>`
+  document.querySelectorAll('#list [data-act]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const h = el.closest('.item').dataset.h, act = el.dataset.act
+      if (act === 'open') done[h] = { s: 'followed', at: new Date().toISOString() } // 링크는 그대로 열림
+      else if (act === 'skip') done[h] = { s: 'skipped', at: new Date().toISOString() }
+      else delete done[h]
+      setTimeout(render, act === 'open' ? 300 : 0)
+      queueSave()
+    })
+  })
+}
+
+function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = null; flush().catch((e) => toast('저장 실패: ' + e.message, 5000)) }, 2500) }
+async function flush() {
+  saving = true
+  try {
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await gh(`/contents/${DONE_PATH}`, { method: 'PUT', body: { message: '인스타 맞팔 기록 (사이트)', content: b64(JSON.stringify(done, null, 1) + '\n'), branch: 'main', ...(doneSha ? { sha: doneSha } : {}) } })
+        doneSha = r.content.sha; return
+      } catch (e) {
+        if (e.status !== 409 && e.status !== 422) throw e
+        const cur = await gh(`/contents/${DONE_PATH}?ref=main`) // 다른 기기에서 저장한 것과 합치기
+        if (cur) { const theirs = dec(cur.content); for (const [k, v] of Object.entries(theirs)) if (!(k in done)) done[k] = v; doneSha = cur.sha }
+      }
+    }
+    throw new Error('여러 번 충돌했어요 — 새로고침 후 다시 해 주세요')
+  } finally { saving = false }
+}
+window.addEventListener('beforeunload', (e) => { if (saveTimer || saving) { e.preventDefault(); e.returnValue = '' } })
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) { clearTimeout(saveTimer); saveTimer = null; flush().catch(() => {}) } })
+$('#refresh').onclick = () => load().catch((e) => toast(e.message, 5000))
+if (cfg.token && cfg.owner) {
+  $('#app').classList.remove('hidden')
+  load().catch((e) => { $('#updated').textContent = ''; $('#list').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
+  setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 120000)
+} else $('#setup').classList.remove('hidden')
+</script>
+</body>
+</html>
