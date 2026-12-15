@@ -161,6 +161,7 @@ function renderReview() {
 }
 async function decide(el, status) {
   if (status === 'rejected' && !confirm('이 초안을 버릴까요?')) return
+  if (status === 'approved' && /\[내 사례/.test(el.querySelector('.x').value)) { toast('[내 사례: …] 자리를 본인 이야기로 바꾸거나 지운 뒤 승인해 주세요', 5000); return }
   const id = el.dataset.id
   const cur = await gh('/contents/review/decisions.json?ref=status')
   const all = cur ? dec(cur.content) : { decisions: {} }
