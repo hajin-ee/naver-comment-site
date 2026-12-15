@@ -170,7 +170,7 @@
     <div class="card">
       <div class="row">
         <span>자동 모드 간격</span>
-        <select id="schInt" style="width:auto"><option value="30">30분마다</option><option value="60">1시간마다</option><option value="120">2시간마다</option><option value="180">3시간마다</option><option value="240">4시간마다</option><option value="480">8시간</option></select>
+        <select id="schInt" style="width:auto"><option value="300">5시간마다 (요금 절약 고정)</option></select>
         <span class="spacer"></span>
         <button class="ghost" id="schCopy">월요일 설정을 모든 요일에</button>
       </div>
@@ -474,7 +474,7 @@ function readSchedule() {
   return { ...rest, intervalMinutes: Number($('#schInt').value), days }
 }
 function estimate() {
-  // 깨어나기(5~23시 30분마다 38번 × 1분) + 실제 실행(새 글 있을 때 회당 약 4분) — GitHub 무료는 비공개 저장소 월 2,000분
+  // 실제 실행 회당 약 27분(11개 처리 + 답글). 빈 알람은 건너뛰어 0분 — GitHub Pro 포함 월 3,000분(서이추와 같이 씀)
   const sch = readSchedule(), auto = data.mode?.mode === 'auto'
   let runs = 0
   for (const w of Object.values(sch.days)) {
@@ -482,9 +482,9 @@ function estimate() {
     if (auto) runs += Math.ceil((w[1] - w[0]) * 60 / sch.intervalMinutes)
     else runs += (sch.manualDraftHours ?? [9, 17]).filter((h) => h >= w[0] && h < w[1]).length
   }
-  const perDay = runs / 7, monthly = Math.round((38 + perDay * 3) * 30)
+  const perDay = runs / 7, monthly = Math.round(perDay * 27 * 30)
   $('#schEst').innerHTML = `하루 약 ${perDay.toFixed(1)}번 실행 · 월 예상 ${monthly.toLocaleString()}분` +
-    (monthly > 2000 ? ' <span class="warn">무료 2,000분 넘을 수 있어요</span>' : '')
+    (monthly > 2700 ? ' <span class="warn">포함된 3,000분을 넘을 수 있어요</span>' : '')
 }
 $('#schCopy').onclick = () => {
   const rows = [...$('#schDays').querySelectorAll('.dayrow')], mon = rows[0]

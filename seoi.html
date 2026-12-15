@@ -208,7 +208,7 @@ async function clearHalt() {
   toast('다시 켰어요'); load()
 }
 async function runNow() {
-  await gh('/actions/workflows/seoi-run.yml/dispatches', { method: 'POST', body: { ref: 'main', inputs: { screen: '10', requests: '10' } } })
+  await gh('/actions/workflows/seoi-run.yml/dispatches', { method: 'POST', body: { ref: 'main', inputs: { screen: '11', requests: '10' } } })
   toast('실행을 요청했어요 (1~2분 뒤 시작)')
 }
 ['#cap', '#goal', '#paused'].forEach((s) => $(s).addEventListener('input', () => { dirty = true }))
