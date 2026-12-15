@@ -61,6 +61,19 @@
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
   .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
   .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  /* 직접 답할 댓글 3칸: 넓은 화면은 나란히, 휴대폰은 탭 */
+  #replyTodo { display: grid; gap: 12px; }
+  .todotabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .todotabs button { flex: 1; padding: 8px 4px; font-size: 13px; }
+  .todotabs button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; font-weight: 600; }
+  .todocol { display: none; min-width: 0; } .todocol.on { display: block; }
+  .colhead { display: none; font-weight: 600; margin-bottom: 8px; }
+  .btn { border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; color: inherit; text-decoration: none; }
+  .greyed { background: var(--chip); color: var(--sub); border-radius: 8px; padding: 10px; margin-top: 6px; }
+  @media (min-width: 860px) {
+    .todotabs { display: none; } .todocol, .colhead { display: block; }
+    #replyTodo { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; width: min(1080px, calc(100vw - 40px)); margin-left: 50%; transform: translateX(-50%); }
+  }
   ol { padding-left: 20px; } ol li { margin: 6px 0; }
   code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
 </style>
@@ -156,7 +169,10 @@
 
     <h2 id="replies">내 블로그 답글</h2>
     <div class="row" style="margin-bottom:10px"><span class="sub">10시~22시 반 사이 약 2시간 반마다 확인해요.</span><span class="spacer"></span><button id="replyNow">↩️ 지금 답글 달기</button></div>
+    <div id="replyHeart" class="warn hidden" style="margin-bottom:10px"></div>
+    <div class="todotabs" id="todoTabs"></div>
     <div id="replyTodo"></div>
+    <div class="sub" style="margin:14px 0 8px">완료</div>
     <div id="replyList" class="card"></div>
 
     <h2>하루 한도</h2>
@@ -228,7 +244,7 @@ const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, 
 // ── 데이터 ──
 async function load() {
   $('#updated').textContent = '불러오는 중…'
-  const [recs, appr, visit, settings, halt, runs, likeBlock, replies] = await Promise.all([
+  const [recs, appr, visit, settings, halt, runs, likeBlock, replies, replyDone, hearts] = await Promise.all([
     gh('/contents/state/records.json?ref=main', { raw: true }),
     gh('/contents/state/approvals?ref=main'),
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
@@ -237,6 +253,8 @@ async function load() {
     gh('/actions/runs?per_page=6'),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
     gh('/contents/state/replies.json?ref=main', { raw: true }),
+    gh('/contents/state/reply-done.json?ref=main', { raw: true }),
+    gh('/contents/state/comment-hearts.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
@@ -248,6 +266,8 @@ async function load() {
   data.runs = runs?.workflow_runs ?? []
   try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
   try { data.replies = replies ? JSON.parse(replies) : {} } catch { data.replies = {} }
+  try { data.replyDone = replyDone ? JSON.parse(replyDone) : {} } catch { data.replyDone = {} }
+  try { data.hearts = hearts ? JSON.parse(hearts) : null } catch { data.hearts = null }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
   render()
@@ -402,26 +422,56 @@ function render() {
     ${r.reason ? `<div class="sub">${esc(r.reason)}</div>` : ''}</div>`).join('') : '<span class="sub">아직 없어요</span>'
 }
 
-// ── 내 블로그 답글 (state/replies.json, 보기 전용) ──
-let replyShown = 10
+// ── 내 블로그 답글 (state/replies.json) ──
+// 실친·협찬·확인 필요는 에이전트가 답하지 않고 나란히 보여 준다 (사용자 요청 2026-12-16). 답하면 '완료'로 내려가 회색이 된다.
+const TODO_COLS = [
+  { key: 'friend', name: '❤️ 실친', empty: '새 실친 댓글이 없어요' },
+  { key: 'offer', name: '🤝 협찬·제안', empty: '새 제안이 없어요' },
+  { key: 'check', name: '🔎 확인 필요', empty: '확인할 댓글이 없어요' },
+]
+const todoKind = (r) => r.category === '실친' ? 'friend' : r.category === '협찬·제안' ? 'offer' : 'check'
+let replyShown = 10, todoTab = null
 function renderReplies() {
   const today = kstDate(new Date().toISOString())
-  const all = Object.values(data.replies ?? {}).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+  const all = Object.entries(data.replies ?? {}).map(([no, r]) => ({ no, ...r })).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
   const done = all.filter((r) => r.status === 'replied')
-  // 에이전트가 답하지 않은 것 중 사용자가 볼 만한 것: 협찬·제안, 질문 등. 광고·스팸은 아래 목록에만 남긴다.
-  const todo = all.filter((r) => r.status !== 'replied' && !r.owner_replied && !['광고·홍보', '스팸·기타'].includes(r.category) && Date.now() - new Date(r.at) < 14 * 864e5)
+  const isDone = (r) => r.owner_replied || data.replyDone?.[r.no]
+  // 광고·스팸은 답할 필요가 없어 아래 목록에만 남긴다
+  const todo = all.filter((r) => r.status !== 'replied' && !isDone(r) && !['광고·홍보', '스팸·기타'].includes(r.category))
   $('#nReplies').textContent = done.filter((r) => kstDate(r.at) === today).length
-  $('#nRepliesSub').textContent = todo.length ? `직접 답할 댓글 ${todo.length}` : `지금까지 ${done.length}`
-  const href = (r) => `https://m.blog.naver.com/${encodeURIComponent(data.settings.blogId ?? '')}/${encodeURIComponent(r.logNo)}`
-  const head = (r, tag) => `<div class="row"><span>${tag}${r.secret ? ' 🔒 비밀' : ''}</span><span class="sub">${esc(r.nick)} · ${esc(ago(r.at))}</span></div>
-    <div class="sub"><a href="${esc(href(r))}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title || '글 보기')} ↗</a></div>
-    <div style="margin-top:4px">💬 ${esc(r.comment)}</div>`
-  $('#replyTodo').innerHTML = todo.map((r) => `<div class="card">${head(r, r.status === 'failed' ? '❌ 답글 확인 필요' : '✋ 직접 답할 댓글')}
-    <div class="warn">${esc(r.status === 'failed' ? '답글을 달다가 확인이 안 됐어요. 글에서 확인해 주세요.' : r.reason)}</div></div>`).join('')
+  const h = data.hearts
+  $('#nRepliesSub').textContent = `직접 답할 댓글 ${todo.length}${h?.date === today ? ` · 하트 ${h.count ?? 0}` : ''}`
+  const resting = h?.until && new Date(h.until) > new Date()
+  $('#replyHeart').classList.toggle('hidden', !resting)
+  if (resting) $('#replyHeart').textContent = `🚫 네이버가 댓글 하트를 받지 않아 ${new Date(h.until).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}까지 하트만 쉬어요. 답글은 계속 달아요.`
+  const href = (r) => `https://m.blog.naver.com/CommentList.naver?blogId=${encodeURIComponent(data.settings.blogId ?? '')}&logNo=${encodeURIComponent(r.logNo)}`
+  const body = (r) => `<div class="sub"><a href="${esc(href(r))}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title || '글 보기')} ↗</a></div>
+    <div style="margin-top:4px;overflow-wrap:anywhere">💬 ${esc(r.comment)}</div>`
+  const who = (r) => `<b>${esc(r.nick)}</b>${r.secret ? ' 🔒' : ''} <span class="sub">${esc(ago(r.at))}</span>`
+
+  const by = Object.fromEntries(TODO_COLS.map((c) => [c.key, todo.filter((r) => todoKind(r) === c.key)]))
+  const cur = todoTab ?? (TODO_COLS.find((c) => by[c.key].length) ?? TODO_COLS[0]).key
+  $('#todoTabs').innerHTML = TODO_COLS.map((c) => `<button data-todo="${c.key}" class="${c.key === cur ? 'on' : ''}">${c.name} ${by[c.key].length}</button>`).join('')
+  document.querySelectorAll('[data-todo]').forEach((b) => b.onclick = () => { todoTab = b.dataset.todo; renderReplies() })
+  $('#replyTodo').innerHTML = TODO_COLS.map((c) => `<div class="todocol ${c.key === cur ? 'on' : ''}"><div class="colhead">${c.name} <span class="chip">${by[c.key].length}</span></div>
+    ${by[c.key].map((r) => `<div class="card"><div>${who(r)}</div>${body(r)}
+      ${c.key === 'check' ? `<div class="warn">${esc(r.status === 'failed' ? '답글을 달다가 확인이 안 됐어요. 글에서 확인해 주세요.' : r.reason)}</div>` : ''}
+      <div class="row" style="margin-top:8px"><span class="spacer"></span><a class="btn" href="${esc(href(r))}" target="_blank" rel="noopener">답하러 가기</a><button data-replydone="${esc(r.no)}">완료</button></div></div>`).join('')
+      || `<div class="card sub">${c.empty}</div>`}</div>`).join('')
+  document.querySelectorAll('[data-replydone]').forEach((b) => b.onclick = () => act(async () => {
+    // 저장 직전에 최신 파일을 다시 읽어 다른 기기에서 누른 완료를 덮지 않는다
+    const f = await gh('/contents/state/reply-done.json?ref=main')
+    const cur = f ? JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\n/g, ''))))) : {}
+    cur[b.dataset.replydone] = new Date().toISOString()
+    await putFile('state/reply-done.json', cur, '직접 답함 (사이트)', f?.sha)
+    toast('완료로 옮겼어요')
+  }, b.parentElement))
+
   const rest = all.filter((r) => !todo.includes(r))
-  $('#replyList').innerHTML = rest.length ? rest.slice(0, replyShown).map((r) => `<div class="done ${r.status === 'replied' ? '' : 'muted'}">
-    ${head(r, r.status === 'replied' ? '↩️ 답글' : r.owner_replied ? '✋ 직접 답함' : '⏭ 건너뜀')}
-    ${r.status === 'replied' ? `<div style="margin-top:2px"><b>↳ ${esc(r.reply)}</b></div>` : `<div class="sub">${esc(r.reason)}</div>`}</div>`).join('')
+  const tag = (r) => r.status === 'replied' ? '↩️ 답글' : isDone(r) ? '✔️ 완료 · 직접' : '⏭ 건너뜀'
+  $('#replyList').innerHTML = rest.length ? rest.slice(0, replyShown).map((r) => `<div class="done ${r.status === 'replied' ? '' : 'greyed'}">
+    <div>${tag(r)} · ${who(r)}</div>${body(r)}
+    ${r.status === 'replied' ? `<div style="margin-top:2px"><b>↳ ${esc(r.reply)}</b></div>` : isDone(r) ? '' : `<div class="sub">${esc(r.reason)}</div>`}</div>`).join('')
     + (rest.length > replyShown ? `<div class="row" style="justify-content:center"><button class="ghost" id="replyMore">더 보기 (${rest.length - replyShown}개 남음)</button></div>` : '')
     : '<span class="sub">아직 없어요</span>'
   const more = $('#replyMore')
