@@ -45,7 +45,7 @@
   .banner { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
   .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
   .banner.info { background: var(--chip); }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; margin-top: 14px; }
   .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
   .stat b { font-size: 20px; display: block; font-variant-numeric: tabular-nums; }
   .runs { font-size: 13px; }
@@ -116,6 +116,7 @@
       <div class="stat"><span class="sub">승인 대기</span><b id="nPending">-</b></div>
       <div class="stat"><span class="sub">오늘 댓글</span><b id="nComments">-</b></div>
       <div class="stat"><span class="sub">오늘 하트</span><b id="nLikes">-</b><span class="sub" id="nLikesSub"></span></div>
+      <a class="stat" href="#replies" style="color:inherit;text-decoration:none"><span class="sub">오늘 내 블로그 답글</span><b id="nReplies">-</b><span class="sub" id="nRepliesSub"></span></a>
     </div>
     <div class="sub" id="byHour" style="margin-top:6px"></div>
 
@@ -152,6 +153,10 @@
 
     <h2>최근 결과</h2>
     <div id="history" class="card"></div>
+
+    <h2 id="replies">내 블로그 답글</h2>
+    <div id="replyTodo"></div>
+    <div id="replyList" class="card"></div>
 
     <h2>하루 한도</h2>
     <div class="card">
@@ -222,7 +227,7 @@ const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, 
 // ── 데이터 ──
 async function load() {
   $('#updated').textContent = '불러오는 중…'
-  const [recs, appr, visit, settings, halt, runs, likeBlock] = await Promise.all([
+  const [recs, appr, visit, settings, halt, runs, likeBlock, replies] = await Promise.all([
     gh('/contents/state/records.json?ref=main', { raw: true }),
     gh('/contents/state/approvals?ref=main'),
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
@@ -230,6 +235,7 @@ async function load() {
     gh('/contents/state/halt.json?ref=main'),
     gh('/actions/runs?per_page=6'),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
+    gh('/contents/state/replies.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
@@ -240,6 +246,7 @@ async function load() {
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
   data.runs = runs?.workflow_runs ?? []
   try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
+  try { data.replies = replies ? JSON.parse(replies) : {} } catch { data.replies = {} }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
   render()
@@ -382,6 +389,8 @@ function render() {
   $('#drafts').innerHTML = drafts.length ? drafts.map(draftCard).join('') : '<div class="card sub">지금은 고를 초안이 없어요. 위에서 초안을 만들어 보세요.</div>'
   drafts.forEach(wireCard)
 
+  renderReplies()
+
   // 최근 결과
   const label = { posted: '✅ 댓글', liked: '💓 하트만', failed: '❌ 실패', rejected: '🙅 안 달기', skipped: '⏭ 건너뜀' }
   const hist = all.filter((r) => r.status !== 'drafted').sort((a, b) => (b.posted_at ?? b.decided_at ?? b.at).localeCompare(a.posted_at ?? a.decided_at ?? a.at)).slice(0, 20)
@@ -390,6 +399,32 @@ function render() {
     <div><a href="${esc(r.url ?? `https://m.blog.naver.com/${r.key}`)}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title)}</a></div>
     ${r.status === 'posted' ? `<div class="sub">${esc(r.comment)}</div>` : ''}
     ${r.reason ? `<div class="sub">${esc(r.reason)}</div>` : ''}</div>`).join('') : '<span class="sub">아직 없어요</span>'
+}
+
+// ── 내 블로그 답글 (state/replies.json, 보기 전용) ──
+let replyShown = 10
+function renderReplies() {
+  const today = kstDate(new Date().toISOString())
+  const all = Object.values(data.replies ?? {}).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+  const done = all.filter((r) => r.status === 'replied')
+  // 에이전트가 답하지 않은 것 중 사용자가 볼 만한 것: 협찬·제안, 질문 등. 광고·스팸은 아래 목록에만 남긴다.
+  const todo = all.filter((r) => r.status !== 'replied' && !r.owner_replied && !['광고·홍보', '스팸·기타'].includes(r.category) && Date.now() - new Date(r.at) < 14 * 864e5)
+  $('#nReplies').textContent = done.filter((r) => kstDate(r.at) === today).length
+  $('#nRepliesSub').textContent = todo.length ? `직접 답할 댓글 ${todo.length}` : `지금까지 ${done.length}`
+  const href = (r) => `https://m.blog.naver.com/${encodeURIComponent(data.settings.blogId ?? '')}/${encodeURIComponent(r.logNo)}`
+  const head = (r, tag) => `<div class="row"><span>${tag}${r.secret ? ' 🔒 비밀' : ''}</span><span class="sub">${esc(r.nick)} · ${esc(ago(r.at))}</span></div>
+    <div class="sub"><a href="${esc(href(r))}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title || '글 보기')} ↗</a></div>
+    <div style="margin-top:4px">💬 ${esc(r.comment)}</div>`
+  $('#replyTodo').innerHTML = todo.map((r) => `<div class="card">${head(r, r.status === 'failed' ? '❌ 답글 확인 필요' : '✋ 직접 답할 댓글')}
+    <div class="warn">${esc(r.status === 'failed' ? '답글을 달다가 확인이 안 됐어요. 글에서 확인해 주세요.' : r.reason)}</div></div>`).join('')
+  const rest = all.filter((r) => !todo.includes(r))
+  $('#replyList').innerHTML = rest.length ? rest.slice(0, replyShown).map((r) => `<div class="done ${r.status === 'replied' ? '' : 'muted'}">
+    ${head(r, r.status === 'replied' ? '↩️ 답글' : r.owner_replied ? '✋ 직접 답함' : '⏭ 건너뜀')}
+    ${r.status === 'replied' ? `<div style="margin-top:2px"><b>↳ ${esc(r.reply)}</b></div>` : `<div class="sub">${esc(r.reason)}</div>`}</div>`).join('')
+    + (rest.length > replyShown ? `<div class="row" style="justify-content:center"><button class="ghost" id="replyMore">더 보기 (${rest.length - replyShown}개 남음)</button></div>` : '')
+    : '<span class="sub">아직 없어요</span>'
+  const more = $('#replyMore')
+  if (more) more.onclick = () => { replyShown += 20; renderReplies() }
 }
 
 const idOf = (key) => key.replace(/[^a-zA-Z0-9]/g, '_')
