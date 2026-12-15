@@ -211,7 +211,7 @@ const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 let cfg = { token: localStorage.getItem(LS.token), owner: localStorage.getItem(LS.owner), repo: localStorage.getItem(LS.repo) || 'naver-comment-cloud' }
 let data = { records: {}, approvals: [], phrases: [], settings: {}, halt: null, runs: [] }
-let pollTimer = null
+let pollTimer = null, modeHold = null
 const dirty = { sch: false, lim: false }   // 저장 안 한 편집이 있는 칸
 
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
@@ -249,17 +249,20 @@ async function load() {
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
     gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'),
-    gh('/actions/runs?per_page=6'),
+    gh('/actions/runs?per_page=40'),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
+  // 방금 바꾼 모드는 GitHub가 잠깐 옛 값을 돌려줘도 되돌리지 않는다
+  if (modeHold && Date.now() < modeHold.until) data.mode = { ...data.mode, mode: modeHold.mode, sha: modeHold.sha ?? data.mode.sha }
   data.records = recs ? JSON.parse(recs) : {}
   data.settingsSha = settings?.sha
   data.settings = settings ? JSON.parse(decodeURIComponent(escape(atob(settings.content.replace(/\n/g, ''))))) : {}
   data.phrases = parsePhrases(visit || '')
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
-  data.runs = runs?.workflow_runs ?? []
+  // 이 페이지 일만: 답글·점검 실행과 건너뛴 알람은 빼고 본다 (2026-12-16: 이웃 댓글에 '내 블로그 답글'이 섞여 보임)
+  data.runs = (runs?.workflow_runs ?? []).filter((r) => ['draft-run', 'post-run'].includes(r.name) && r.conclusion !== 'skipped')
   try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
@@ -353,7 +356,7 @@ function render() {
   const m = data.mode.mode === 'auto' ? 'auto' : 'manual'
   document.querySelectorAll('[data-mode]').forEach((b) => {
     b.classList.toggle('on', b.dataset.mode === m)
-    b.onclick = () => { if (b.dataset.mode !== m) act(() => setMode(b.dataset.mode), b.parentElement) }
+    b.onclick = () => { if (b.dataset.mode !== m) setMode(b.dataset.mode) }
   })
   $('#manualBox').classList.toggle('hidden', m !== 'manual')
   $('#modeDesc').innerHTML = m === 'auto'
@@ -376,7 +379,7 @@ function render() {
   } else h.classList.add('hidden')
 
   // 실행 상태
-  const names = { 'draft-run': '초안 만들기', 'post-run': '게시', 'reply-run': '내 블로그 답글', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
+  const names = { 'draft-run': '초안 만들기', 'post-run': '게시', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
   const runIcon = (r) => r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✓' : r.conclusion === 'skipped' || r.conclusion === 'cancelled' ? '–' : '✗'
   $('#runs').innerHTML = data.runs.slice(0, 3).map((r) => `<div>${runIcon(r)} ${esc(names[r.name] ?? r.name)} · ${esc(ago(r.created_at))}
     ${r.status !== 'completed' ? '<b>진행 중</b>' : ''} · <a href="${esc(r.html_url)}" target="_blank" rel="noopener">기록</a></div>`).join('')
@@ -544,9 +547,25 @@ async function setMode(mode) {
     toast('먼저 수동으로 1건 달아서 잘 되는지 확인한 뒤 자동을 켜 주세요', 5000)
     return
   }
-  await putFile('config/mode.json', { mode, _comment: 'manual=사람이 고른 것만 / auto=검사 통과 후보를 대신 승인. 승인 사이트 스위치가 바꾼다.', changed_at: new Date().toISOString() },
-    `모드: ${mode === 'auto' ? '자동' : '수동'} (승인 사이트)`, data.mode.sha)
-  toast(mode === 'auto' ? '자동 모드로 바꿨어요 🤖' : '수동 모드로 바꿨어요 ✋')
+  // 누르자마자 화면부터 바꾸고 뒤에서 저장한다. 저장이 안 되면 원래대로 되돌린다
+  if (setMode.busy) return
+  setMode.busy = true
+  const before = data.mode
+  data.mode = { ...before, mode }
+  modeHold = { mode, sha: null, until: Date.now() + 60000 }
+  render()
+  const put = (sha) => putFile('config/mode.json', { mode, _comment: 'manual=사람이 고른 것만 / auto=검사 통과 후보를 대신 승인. 승인 사이트 스위치가 바꾼다.', changed_at: new Date().toISOString() },
+    `모드: ${mode === 'auto' ? '자동' : '수동'} (승인 사이트)`, sha)
+  try {
+    const res = await put(before.sha).catch(async (e) => {
+      if (!String(e.message).startsWith('409')) throw e
+      return put((await gh('/contents/config/mode.json?ref=main'))?.sha)   // 다른 기기에서 먼저 바꿨으면 최신 위에 다시
+    })
+    data.mode = { ...data.mode, sha: res?.content?.sha ?? data.mode.sha }
+    modeHold = { mode, sha: res?.content?.sha ?? null, until: Date.now() + 15000 }
+    toast(mode === 'auto' ? '자동 모드로 바꿨어요 🤖' : '수동 모드로 바꿨어요 ✋')
+  } catch (e) { modeHold = null; data.mode = before; render(); showErr(e) }
+  finally { setMode.busy = false }
 }
 
 /** 게시 워크플로 실행. 이미 대기 중인 실행이 있으면 그게 새 승인까지 처리하므로 또 부르지 않는다. */
