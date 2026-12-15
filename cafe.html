@@ -49,6 +49,14 @@
   th { color: var(--sub); font-weight: 500; border-top: 0; }
   code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
   .hidden { display: none !important; }
+  textarea, select, input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; margin-top: 6px; }
+  textarea { min-height: 120px; resize: vertical; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.ghost { border-color: transparent; color: var(--sub); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+  .note { color: var(--warn); background: var(--warn-bg); font-size: 12px; border-radius: 6px; padding: 3px 8px; margin-top: 6px; display: inline-block; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
@@ -75,6 +83,16 @@
       <div class="stat"><span class="sub">오늘 게시글</span><b id="tPost">–</b></div>
     </div>
 
+    <h2 id="review">게시글 검토 <span class="sub" id="revCount"></span></h2>
+    <div id="drafts"></div>
+    <div class="card">
+      <b>글감 보내기</b>
+      <div class="sub">겪은 일·궁금한 것을 적어 주시면 한 시간 안에 초안이 위에 올라와요. 글감에 없는 내용은 지어내지 않아요.</div>
+      <textarea id="idea" style="min-height:70px" placeholder="예) 주말에 엄마랑 근교 나들이, 해외도 모시고 가고 싶음"></textarea>
+      <div class="row" style="margin-top:8px"><span class="spacer"></span><button class="primary" id="sendIdea">보내기</button></div>
+      <div class="sub" id="ideaList"></div>
+    </div>
+
     <h2>등업 진행</h2>
     <div class="card" id="goals"></div>
 
@@ -89,13 +107,76 @@
     <div class="card" id="list"></div>
   </section>
 </main>
+<div id="toast"></div>
 
 <script>
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'naver-cafe-agent' }
 const CLUB = 12285441
-let S = null, tab = 'comments'
+let S = null, tab = 'comments', R = { drafts: [], decisions: {}, ideas: [] }
+const BOARDS = ['수다방(일상글만)', '。자유 수다', '。건강(잘자고,잘먹고)', '。운동 vs 다이어트', '。직장인 수다', '。MZ 세대', '。반려견,묘 수다', '。맛집 명소', '。패션 스타일']
+function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
+async function gh(path, { method = 'GET', body } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, { method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined })
+  if (res.status === 404 && method === 'GET') return null
+  if (res.status === 403 && method === 'PUT') throw new Error('저장 권한이 없어요 — 토큰의 naver-cafe-agent 권한을 Contents: Read and write로 바꿔 주세요')
+  if (!res.ok) throw new Error(`${res.status} ${(await res.json().catch(() => ({}))).message || res.statusText}`)
+  return res.json()
+}
+const dec = (c) => JSON.parse(decodeURIComponent(escape(atob(c.replace(/\n/g, '')))))
+const b64 = (str) => { const b = new TextEncoder().encode(str); let s = ''; b.forEach((x) => { s += String.fromCharCode(x) }); return btoa(s) }
+async function loadReview() {
+  const [d, k, i] = await Promise.all(['drafts', 'decisions', 'ideas'].map((n) => gh(`/contents/review/${n}.json?ref=status`)))
+  R.drafts = d ? dec(d.content).drafts : []
+  R.decisions = k ? dec(k.content).decisions : {}
+  R.ideas = i ? dec(i.content).ideas : []
+  renderReview()
+}
+function renderReview() {
+  const open = R.drafts.filter((d) => d.status === 'pending' && !R.decisions[d.id])
+  const waiting = R.drafts.filter((d) => (d.status === 'pending' && R.decisions[d.id]?.status === 'approved') || d.status === 'approved')
+  const done = R.drafts.filter((d) => d.status === 'posted' || d.status === 'failed').reverse().slice(0, 8)
+  $('#revCount').textContent = open.length ? `검토 대기 ${open.length}` : ''
+  const card = (d) => `<div class="card" data-id="${d.id}">
+    <div class="row"><span class="chip">${d.source === 'idea' ? '내 글감' : '자동 제안'}</span><span class="sub">${kst(d.created_at)}</span></div>
+    ${d.idea ? `<div class="sub" style="margin-top:6px">글감: ${esc(d.idea)}</div>` : ''}
+    <select class="b">${BOARDS.map((b) => `<option ${b === d.board ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+    <input type="text" class="t" value="${esc(d.title)}">
+    <textarea class="x">${esc(d.body)}</textarea>
+    ${d.note ? `<div class="note">${esc(d.note)}</div>` : ''}
+    <div class="row" style="margin-top:10px"><button class="ghost rej">버리기</button><span class="spacer"></span><button class="primary ok">승인</button></div></div>`
+  const st = (d) => d.status === 'posted' ? `올림 · <a href="${esc(d.url)}" target="_blank" rel="noopener">글 보기</a>` : d.status === 'failed' ? '실패 — 메일 확인' : '승인됨 · 올릴 차례 기다리는 중'
+  const shown = [...waiting, ...done]
+  $('#drafts').innerHTML = (open.length ? open.map(card).join('') : '<div class="card sub">검토할 초안이 없어요. 아래에 글감을 보내 주세요.</div>')
+    + (shown.length ? `<div class="card"><b>승인한 글</b>${shown.map((d) => `<div class="item"><b>${esc(R.decisions[d.id]?.title || d.title)}</b> <span class="sub">${esc(R.decisions[d.id]?.board || d.board)}</span><div class="sub">${st(d)}</div></div>`).join('')}</div>` : '')
+  document.querySelectorAll('#drafts [data-id]').forEach((el) => {
+    el.querySelector('.ok').onclick = () => decide(el, 'approved').catch((e) => toast(e.message, 6000))
+    el.querySelector('.rej').onclick = () => decide(el, 'rejected').catch((e) => toast(e.message, 6000))
+  })
+  const fresh = R.ideas.filter((i) => !R.drafts.some((d) => d.idea === i.text))
+  $('#ideaList').innerHTML = fresh.length ? '초안 기다리는 글감: ' + fresh.map((i) => esc(i.text)).join(' · ') : ''
+}
+async function decide(el, status) {
+  if (status === 'rejected' && !confirm('이 초안을 버릴까요?')) return
+  const id = el.dataset.id
+  const cur = await gh('/contents/review/decisions.json?ref=status')
+  const all = cur ? dec(cur.content) : { decisions: {} }
+  all.decisions[id] = { status, at: new Date().toISOString(), ...(status === 'approved' ? { board: el.querySelector('.b').value, title: el.querySelector('.t').value.trim(), body: el.querySelector('.x').value.trim() } : {}) }
+  await gh('/contents/review/decisions.json', { method: 'PUT', body: { message: `게시글 ${status === 'approved' ? '승인' : '버림'} (사이트)`, content: b64(JSON.stringify(all, null, 2) + '\n'), branch: 'status', ...(cur ? { sha: cur.sha } : {}) } })
+  toast(status === 'approved' ? '승인했어요. 한 시간 안에 PC가 받아서 시간을 두고 올려요' : '버렸어요')
+  loadReview()
+}
+async function sendIdea() {
+  const text = $('#idea').value.trim(); if (!text) return
+  const cur = await gh('/contents/review/ideas.json?ref=status')
+  const all = cur ? dec(cur.content) : { ideas: [] }
+  all.ideas.push({ id: 'i' + Date.now().toString(36), at: new Date().toISOString(), text })
+  await gh('/contents/review/ideas.json', { method: 'PUT', body: { message: '글감 (사이트)', content: b64(JSON.stringify(all, null, 2) + '\n'), branch: 'status', ...(cur ? { sha: cur.sha } : {}) } })
+  $('#idea').value = ''; toast('보냈어요. 한 시간 안에 초안이 올라와요'); loadReview()
+}
 const day = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 const kst = (d) => new Date(d).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const ago = (d) => { const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 ${m % 60}분 전` : `${Math.floor(m / 1440)}일 전` }
@@ -110,6 +191,7 @@ async function load() {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   S = JSON.parse(await res.text())
   render()
+  await loadReview().catch((e) => { $('#drafts').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
   $('#updated').textContent = `PC 마지막 보고 ${kst(S.generated_at)} (${ago(S.generated_at)})`
 }
 
@@ -122,6 +204,7 @@ function render() {
   if (!t.attendance && new Date().getHours() >= 1) alerts.push(`<div class="banner bad"><b>오늘 출석이 아직 안 됐어요.</b> 메일 알림을 확인해 주세요.</div>`)
   const recentProblems = (S.problems || []).filter((p) => Date.now() - new Date(p.at) < 2 * 864e5)
   if (recentProblems.length) alerts.push(`<div class="banner bad"><b>최근 문제 ${recentProblems.length}건</b> — 아래 '문제' 탭에서 확인</div>`)
+  for (const n of (S.notices || []).filter((n) => n.day === today)) alerts.push(`<div class="banner info">🔔 ${esc(n.text)}</div>`)
   $('#alerts').innerHTML = alerts.join('')
 
   $('#tAtt').textContent = t.attendance ? '✅' : '—'
@@ -152,11 +235,12 @@ function render() {
   $('#list').innerHTML = rows.join('') || '<div class="sub">없음</div>'
 }
 
+$('#sendIdea').onclick = () => sendIdea().catch((e) => toast(e.message, 6000))
 $('#refresh').onclick = () => load().catch((e) => { $('#alerts').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
 if (cfg.token && cfg.owner) {
   $('#app').classList.remove('hidden')
   load().catch((e) => { $('#updated').textContent = ''; $('#alerts').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
-  setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 120000)
+  setInterval(() => { if (!document.hidden && !document.activeElement?.matches('textarea, input, select')) load().catch(() => {}) }, 120000)
 } else $('#setup').classList.remove('hidden')
 </script>
 </body>
