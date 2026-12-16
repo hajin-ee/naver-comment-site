@@ -161,7 +161,7 @@
     </div>
 
     <div id="queuedBox" class="hidden">
-      <h2>게시 대기 — 곧 GitHub 서버가 답니다</h2>
+      <h2>게시 대기 — 곧 집 컴퓨터가 답니다</h2>
       <div id="queued"></div>
     </div>
 
@@ -238,7 +238,12 @@ async function gh(path, { method = 'GET', body, raw = false } = {}) {
 const b64 = (str) => { const bytes = new TextEncoder().encode(str); let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b) }); return btoa(s) }
 const putFile = (path, obj, message, sha) => gh(`/contents/${path}`, { method: 'PUT', body: { message, content: b64(JSON.stringify(obj, null, 2) + '\n'), branch: 'main', ...(sha ? { sha } : {}) } })
 const delFile = (path, sha, message) => gh(`/contents/${path}`, { method: 'DELETE', body: { message, sha, branch: 'main' } })
-const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, { method: 'POST', body: { ref: 'main', inputs } })
+/** 실행 요청을 파일로 남긴다 → 집 컴퓨터가 3분 안에 가져가 돌린다 (2026-12-16: GitHub Actions 대신). 이미 기다리는 요청이 있으면 그대로 둔다. */
+async function dispatch(wf, inputs = {}) {
+  const name = wf.replace(/\.yml$/, ''), path = `/contents/state/requests/${name}.json`
+  if (await gh(`${path}?ref=main`)) return
+  await gh(path, { method: 'PUT', body: { message: `실행 요청: ${name} (사이트)`, content: b64(JSON.stringify({ at: new Date().toISOString(), inputs }, null, 2) + '\n'), branch: 'main' } })
+}
 
 // ── 데이터 ──
 async function load() {
@@ -249,7 +254,7 @@ async function load() {
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
     gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'),
-    gh('/actions/runs?per_page=80'),
+    gh('/contents/state/local-runs.json?ref=main', { raw: true }),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')
@@ -262,7 +267,7 @@ async function load() {
   data.phrases = parsePhrases(visit || '')
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
   // 이 페이지 일만: 답글·점검 실행과 건너뛴 알람은 빼고 본다 (2026-12-16: 이웃 댓글에 '내 블로그 답글'이 섞여 보임)
-  data.runs = (runs?.workflow_runs ?? []).filter((r) => ['draft-run', 'post-run'].includes(r.name) && r.conclusion !== 'skipped')
+  data.runs = runs ? JSON.parse(runs) : []
   try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
@@ -368,7 +373,7 @@ function render() {
   if (data.halt) {
     h.classList.remove('hidden')
     h.innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(data.halt.reason)}</div>
-      <div class="sub">${esc(ago(data.halt.at))} · 세션 만료라면 PC에서 "1. 네이버 로그인.cmd" → "2. 깃허브에 등록.cmd"를 먼저 하세요.
+      <div class="sub">${esc(ago(data.halt.at))} · 세션 만료라면 집 컴퓨터 local-runner 폴더의 "1. 블로그 계정 로그인.cmd"를 먼저 하세요.
       캡차·이용제한이라면 네이버에 직접 들어가 확인한 뒤 해제하세요.</div>
       <div class="row" style="margin-top:8px"><span class="spacer"></span><button id="unhalt">확인했어요, 해제</button></div>`
     $('#unhalt').onclick = () => act(async () => {
@@ -382,7 +387,7 @@ function render() {
   const names = { 'draft-run': '초안 만들기', 'post-run': '게시', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
   const runIcon = (r) => r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✓' : r.conclusion === 'skipped' || r.conclusion === 'cancelled' ? '–' : '✗'
   $('#runs').innerHTML = data.runs.slice(0, 3).map((r) => `<div>${runIcon(r)} ${esc(names[r.name] ?? r.name)} · ${esc(ago(r.created_at))}
-    ${r.status !== 'completed' ? '<b>진행 중</b>' : ''} · <a href="${esc(r.html_url)}" target="_blank" rel="noopener">기록</a></div>`).join('')
+    ${r.status !== 'completed' ? '<b>진행 중</b>' : ''}</div>`).join('')
 
   // 게시 대기
   const apprKeys = new Map(data.approvals.map((a) => [a.key, a]))
@@ -476,7 +481,7 @@ function wireCard(r) {
     await putFile(path, { key: r.key, action, comment, phrase: action === 'post' ? phrase.value : '', like: action === 'reject' ? false : action === 'like' ? true : likeBox.checked, approved_at: new Date().toISOString() },
       `${action === 'reject' ? '안 달기' : '승인'}: ${r.key}`)
     if (action !== 'reject') await kickPost()
-    toast(action === 'reject' ? '안 달기로 했어요' : '승인했어요 — 곧 GitHub 서버가 답니다')
+    toast(action === 'reject' ? '안 달기로 했어요' : '승인했어요 — 곧 집 컴퓨터가 답니다')
   }, el)
   el.querySelector('[data-approve]').onclick = () => save('post')
   el.querySelector('[data-likeonly]').onclick = () => save('like')
@@ -511,19 +516,7 @@ function readSchedule() {
   const { intervalHours, ...rest } = data.settings.schedule ?? {}
   return { ...rest, intervalMinutes: Number($('#schInt').value), days }
 }
-function estimate() {
-  // 실제 실행 회당 약 27분(11개 처리 + 답글). 빈 알람은 건너뛰어 0분 — GitHub Pro 포함 월 3,000분(서이추와 같이 씀)
-  const sch = readSchedule(), auto = data.mode?.mode === 'auto'
-  let runs = 0
-  for (const w of Object.values(sch.days)) {
-    if (!w) continue
-    if (auto) runs += Math.ceil((w[1] - w[0]) * 60 / sch.intervalMinutes)
-    else runs += (sch.manualDraftHours ?? [9, 17]).filter((h) => h >= w[0] && h < w[1]).length
-  }
-  const perDay = runs / 7, monthly = Math.round(perDay * 27 * 30)
-  $('#schEst').innerHTML = `하루 약 ${perDay.toFixed(1)}번 실행 · 월 예상 ${monthly.toLocaleString()}분` +
-    (monthly > 2700 ? ' <span class="warn">포함된 3,000분을 넘을 수 있어요</span>' : '')
-}
+function estimate() { $('#schEst').textContent = '자동 모드는 집 컴퓨터가 10시·15시·20시쯤 돌아요. 활동 시간 밖이면 쉬어요.' }
 $('#schCopy').onclick = () => {
   const rows = [...$('#schDays').querySelectorAll('.dayrow')], mon = rows[0]
   rows.slice(1).forEach((r) => {
@@ -569,11 +562,7 @@ async function setMode(mode) {
 }
 
 /** 게시 워크플로 실행. 이미 대기 중인 실행이 있으면 그게 새 승인까지 처리하므로 또 부르지 않는다. */
-async function kickPost() {
-  const runs = await gh('/actions/workflows/post-run.yml/runs?per_page=5')
-  const waiting = (runs?.workflow_runs ?? []).some((x) => ['queued', 'waiting', 'pending', 'requested'].includes(x.status))
-  if (!waiting) await dispatch('post-run.yml')
-}
+async function kickPost() { await dispatch('post-run.yml') }
 
 async function act(fn, el) {
   const btns = el ? el.querySelectorAll('button') : []

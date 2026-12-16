@@ -119,7 +119,7 @@
         <label><input type="checkbox" id="paused"> 일시정지 (알람이 와도 쉼)</label>
         <span class="spacer"></span><button class="primary" id="save">저장</button>
       </div>
-      <div class="sub" style="margin-top:8px">네이버 서로이웃 신청은 하루 100건이 상한이에요. 한도가 크면 GitHub 사용 시간도 늘어요 (신청 1건 ≈ 1.5분).</div>
+      <div class="sub" style="margin-top:8px">네이버 서로이웃 신청은 하루 100건이 상한이에요. 집 컴퓨터가 하루 2번, 한 번에 10건까지 보내요.</div>
       <div class="row" style="margin-top:10px"><button id="runNow">지금 10건 신청 실행</button><span class="sub" id="runs"></span></div>
     </div>
 
@@ -156,7 +156,7 @@ async function load() {
   $('#updated').textContent = '불러오는 중…'
   const [st, set, halt, runs, nb] = await Promise.all([
     gh('/contents/state/seoi.json?ref=main', { raw: true }), gh('/contents/config/settings.json?ref=main'),
-    gh('/contents/state/halt.json?ref=main'), gh('/actions/runs?per_page=20'),
+    gh('/contents/state/halt.json?ref=main'), gh('/contents/state/local-runs.json?ref=main', { raw: true }),
     gh('/contents/reply/state/neighbors-count.json?ref=main', { raw: true }).catch(() => null),
   ])
   if (st === null && set === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없어요 — 토큰의 Repository access에 이 저장소를 추가해 주세요')
@@ -164,7 +164,7 @@ async function load() {
   D.settings = set ? dec(set.content) : {}
   D.nb = nb ? JSON.parse(nb) : null
   D.halt = halt ? { sha: halt.sha, ...dec(halt.content) } : null
-  D.runs = (runs?.workflow_runs ?? []).filter((r) => r.conclusion !== 'skipped')   // 건너뛴 알람은 '실패'가 아니다
+  D.runs = (runs ? JSON.parse(runs) : []).filter((r) => r.name === 'seoi-run')
   render()
   $('#updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
 }
@@ -216,9 +216,15 @@ async function clearHalt() {
   await gh('/contents/state/halt.json', { method: 'DELETE', body: { message: '서이추 중단 해제 (사이트, 사용자)', sha: D.halt.sha, branch: 'main' } })
   toast('다시 켰어요'); load()
 }
+/** 실행 요청을 파일로 남긴다 → 집 컴퓨터가 3분 안에 가져가 돌린다 (2026-12-16: GitHub Actions 대신). 이미 기다리는 요청이 있으면 그대로 둔다. */
+async function dispatch(wf, inputs = {}) {
+  const name = wf.replace(/\.yml$/, ''), path = `/contents/state/requests/${name}.json`
+  if (await gh(`${path}?ref=main`)) return
+  await gh(path, { method: 'PUT', body: { message: `실행 요청: ${name} (사이트)`, content: b64(JSON.stringify({ at: new Date().toISOString(), inputs }, null, 2) + '\n'), branch: 'main' } })
+}
 async function runNow() {
-  await gh('/actions/workflows/seoi-run.yml/dispatches', { method: 'POST', body: { ref: 'main', inputs: { screen: '11', requests: '10' } } })
-  toast('실행을 요청했어요 (1~2분 뒤 시작)')
+  await dispatch('seoi-run.yml', { requests: '10' })
+  toast('실행을 요청했어요 (3분 안에 시작)')
 }
 ['#cap', '#goal', '#paused'].forEach((s) => $(s).addEventListener('input', () => { dirty = true }))
 $('#save').onclick = () => save().catch((e) => toast(e.message, 5000))

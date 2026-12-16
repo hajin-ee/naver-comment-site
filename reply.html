@@ -134,7 +134,12 @@ async function gh(path, { method = 'GET', body, raw = false } = {}) {
 const b64 = (str) => { const bytes = new TextEncoder().encode(str); let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b) }); return btoa(s) }
 const putFile = (path, obj, message, sha) => gh(`/contents/${path}`, { method: 'PUT', body: { message, content: b64(JSON.stringify(obj, null, 2) + '\n'), branch: 'main', ...(sha ? { sha } : {}) } })
 const delFile = (path, sha, message) => gh(`/contents/${path}`, { method: 'DELETE', body: { message, sha, branch: 'main' } })
-const dispatch = (wf, inputs = {}) => gh(`/actions/workflows/${wf}/dispatches`, { method: 'POST', body: { ref: 'main', inputs } })
+/** 실행 요청을 파일로 남긴다 → 집 컴퓨터가 3분 안에 가져가 돌린다 (2026-12-16: GitHub Actions 대신). 이미 기다리는 요청이 있으면 그대로 둔다. */
+async function dispatch(wf, inputs = {}) {
+  const name = wf.replace(/\.yml$/, ''), path = `/contents/state/requests/${name}.json`
+  if (await gh(`${path}?ref=main`)) return
+  await gh(path, { method: 'PUT', body: { message: `실행 요청: ${name} (사이트)`, content: b64(JSON.stringify({ at: new Date().toISOString(), inputs }, null, 2) + '\n'), branch: 'main' } })
+}
 
 const kstDate = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 function ago(iso) {
@@ -150,9 +155,9 @@ async function load() {
   const raw = (p) => gh(`/contents/${p}?ref=main`, { raw: true }).then((t) => t ? JSON.parse(t) : null)
   const [replies, done, hearts, settings, halt, runs] = await Promise.all([
     raw('reply/state/replies.json'), raw('reply/state/reply-done.json'), raw('reply/state/comment-hearts.json'), raw('reply/config/settings.json'), raw('reply/state/halt.json'),
-    gh('/actions/workflows/reply-run.yml/runs?per_page=30').catch(() => null),
+    raw('state/local-runs.json').catch(() => null),
   ])
-  data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: (runs?.workflow_runs ?? []).find((r) => r.conclusion !== 'skipped' && !(r.event === 'workflow_run' && r.status !== 'completed' && Date.now() - new Date(r.created_at) < 20000)) ?? null }
+  data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: (runs ?? []).find((r) => r.name === 'reply-run') ?? null }
   renderReplies()
   const busy = data.run && data.run.status !== 'completed'
   $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '낮과 저녁에 약 2시간마다 새 댓글을 확인해요.'
