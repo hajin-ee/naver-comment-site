@@ -159,7 +159,7 @@ async function load() {
   data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: (runs ?? []).find((r) => r.name === 'reply-run') ?? null }
   renderReplies()
   const busy = data.run && data.run.status !== 'completed'
-  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '낮과 저녁에 약 2시간마다 새 댓글을 확인해요.'
+  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '30분마다 새 댓글을 확인하고, 있으면 답해요 (밤에도).'
   $('#replyNow').disabled = !!busy
   $('#halt').classList.toggle('hidden', !halt)
   if (halt) $('#halt').innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(halt.reason)}</div><button id="clearHalt">확인했어요, 다시 켜기</button>`
