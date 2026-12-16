@@ -114,7 +114,7 @@
         <label><input type="checkbox" id="paused"> 일시정지 (알람이 와도 쉼)</label>
         <span class="spacer"></span><button class="primary" id="save">저장</button>
       </div>
-      <div class="sub" style="margin-top:8px">네이버 서로이웃 신청은 하루 100건이 상한이에요. 집 컴퓨터가 10시부터 20시까지 2시간마다 10건씩, 하루 한도까지 보내요.</div>
+      <div class="sub" style="margin-top:8px">네이버 서로이웃 신청은 하루 100건이 상한이에요. 집 컴퓨터가 아침 7시 50분부터 밤 10시 50분까지 매시간 8건씩, 하루 한도까지 보내요. 새 후보도 매시간 모아요.</div>
       <div class="row" style="margin-top:10px"><button id="runNow">지금 10건 신청 실행</button><span class="sub" id="runs"></span></div>
     </div>
 
@@ -159,6 +159,7 @@ async function load() {
   const found = fd ? JSON.parse(fd) : {}
   D.blogs = { ...found.blogs, ...(st ? JSON.parse(st).blogs : {}) }   // 방금 모은 것(found)은 다음 신청 때 장부로 옮겨진다
   D.problem = found.problem ?? null
+  D.limited = st ? JSON.parse(st).limited ?? null : null
   D.settings = set ? dec(set.content) : {}
   D.nb = nb ? JSON.parse(nb) : null
   D.halt = halt ? { sha: halt.sha, ...dec(halt.content) } : null
@@ -182,7 +183,7 @@ function render() {
   $('#goalSteps').innerHTML = steps.map((n, i) => { const ok = now !== null && now >= n, cur = !allDone && i === at; return `<span class="chip"${cur ? ' style="background:var(--accent);color:var(--accent-ink);font-weight:600"' : ''}>${ok ? '✓ ' : ''}${i + 1}차 ${n.toLocaleString()}명</span>` }).join(' → ')
   $('#goalSub').textContent = now === null ? '' : `${allDone ? '최종 목표를 채웠어요 🎉' : `${at + 1}차까지 ${(aim - now).toLocaleString()}명 남음`} · 에이전트가 신청한 수 ${req.length.toLocaleString()} · ${kst(D.nb.at)} 기준`
   $('#nToday').textContent = todayN
-  $('#nCap').textContent = '한도 ' + (s.requestsPerDay ?? 0)
+  $('#nCap').textContent = D.limited?.date === today ? '네이버 한도 · 내일 다시' : '한도 ' + (s.requestsPerDay ?? 0)
   $('#nQueue').textContent = all.filter((b) => b.status === 'screened').length
   $('#nNew').textContent = all.filter((b) => b.status === 'new').length
   const by = {}
