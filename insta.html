@@ -160,7 +160,7 @@ function render() {
       ${tab === 'todo'
         ? `<a class="btn primary" data-act="open" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">열기</a><button data-act="skip">건너뛰기</button>`
         : `<a class="btn" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">보기</a><button data-act="undo">되돌리기</button>`}
-    </div></div>`).join('') : `<div class="sub">${tab === 'todo' ? '할 일이 없어요. 에이전트가 매시간 게시판에서 새 계정을 모아요.' : '없음'}</div>`
+    </div></div>`).join('') : `<div class="sub">${tab === 'todo' ? '할 일이 없어요. 집 컴퓨터가 10시부터 20시까지 2시간마다 게시판에서 새 계정을 모아요.' : '없음'}</div>`
   document.querySelectorAll('#list [data-act]').forEach((el) => {
     el.addEventListener('click', () => {
       const h = el.closest('.item').dataset.h, act = el.dataset.act
