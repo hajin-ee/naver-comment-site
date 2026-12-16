@@ -494,7 +494,7 @@ function readSchedule() {
   const { intervalHours, ...rest } = data.settings.schedule ?? {}
   return { ...rest, intervalMinutes: Number($('#schInt').value), days }
 }
-function estimate() { $('#schEst').textContent = '자동 모드는 집 컴퓨터가 9시부터 밤 10시 반까지 약 2시간마다 돌아요. 하루 한도를 채우거나 활동 시간 밖이면 쉬어요.' }
+function estimate() { $('#schEst').textContent = '자동 모드는 집 컴퓨터가 하루 종일 2시간마다 돌아요. 하루 한도를 채우거나 활동 시간 밖이면 쉬어요.' }
 $('#schCopy').onclick = () => {
   const rows = [...$('#schDays').querySelectorAll('.dayrow')], mon = rows[0]
   rows.slice(1).forEach((r) => {
