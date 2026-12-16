@@ -190,8 +190,8 @@ function renderReplies() {
   const all = Object.entries(data.replies ?? {}).map(([no, r]) => ({ no, ...r })).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
   const done = all.filter((r) => r.status === 'replied')
   const isDone = (r) => r.owner_replied || data.replyDone?.[r.no]
-  // 광고·스팸은 답할 필요가 없어 아래 목록에만 남긴다
-  const todo = all.filter((r) => r.status !== 'replied' && !isDone(r) && !['광고·홍보', '스팸·기타'].includes(r.category))
+  // 건너뛴 댓글은 광고·스팸까지 모두 '확인 필요'에 보여 준다 (사용자 요청 2026-12-16)
+  const todo = all.filter((r) => r.status !== 'replied' && !isDone(r))
   $('#nReplies').textContent = done.filter((r) => kstDate(r.at) === today).length
   const h = data.hearts
   $('#nRepliesSub').textContent = `지금까지 ${done.length}`
