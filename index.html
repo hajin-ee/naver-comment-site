@@ -83,31 +83,7 @@
 <body>
 <main>
   <!-- 처음 한 번: 토큰 등록 -->
-  <section id="setup" class="hidden">
-    <h1>처음 설정</h1>
-    <p class="sub">이 기기 브라우저에만 저장됩니다. 페이지에는 아무 데이터도 들어 있지 않고, 아래 저장소에서 직접 읽어옵니다.</p>
-    <div class="card">
-      <p style="margin-top:0">이 사이트가 내 GitHub 저장소를 읽고 쓰려면 <b>열쇠(토큰)</b>가 하나 필요해요. 처음 한 번만 하면 돼요.</p>
-      <ol>
-        <li><a id="tokenLink" class="primary-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener"><b>👉 여기를 눌러 토큰 만들기 화면 열기</b></a><br>
-          <span class="sub">이름·권한은 미리 채워져 있어요. 안 채워졌으면 아래 3번을 직접 해주세요.</span></li>
-        <li><b>Repository access</b>에서 <b>Only select repositories</b>를 누르고 <code>naver-comment-cloud</code>를 고르기</li>
-        <li><b>Permissions</b>에 <code>Actions</code>, <code>Contents</code> 두 개가 있고 둘 다 <b>Read and write</b>인지 확인<br>
-          <span class="sub">없으면 Add permissions로 추가하고 오른쪽 칸을 Read and write로</span></li>
-        <li>맨 아래 초록 <b>Generate token</b> → 나온 <code>github_pat_…</code> 글자를 <b>복사</b></li>
-        <li>아래 칸에 붙여넣고 <b>연결</b></li>
-      </ol>
-      <details style="margin-top:8px"><summary>아이디·저장소 (보통 그대로 두면 돼요)</summary>
-      <div class="row" style="margin-top:10px">
-        <input id="owner" type="text" placeholder="GitHub 아이디" style="flex:1">
-        <input id="repo" type="text" placeholder="저장소" value="naver-comment-cloud" style="flex:1">
-      </div>
-      </details>
-      <input id="token" type="password" placeholder="여기에 github_pat_… 붙여넣기" style="margin-top:10px" autocomplete="off">
-      <div class="row" style="margin-top:10px"><span class="spacer"></span><button class="primary" id="saveToken">연결</button></div>
-      <p id="setupErr" class="sub" style="color:var(--bad)"></p>
-    </div>
-  </section>
+  <section id="setup" class="hidden"></section>
 
   <!-- 본 화면 -->
   <section id="app" class="hidden">
@@ -205,6 +181,8 @@
 </main>
 <div id="toast"></div>
 
+<script src="./qrcode.js"></script>
+<script src="./connect.js"></script>
 <script>
 const LS = { token: 'ncc.token', owner: 'ncc.owner', repo: 'ncc.repo' }
 const $ = (s) => document.querySelector(s)
@@ -267,7 +245,7 @@ async function load() {
   data.phrases = parsePhrases(visit || '')
   data.halt = halt ? { sha: halt.sha, ...JSON.parse(decodeURIComponent(escape(atob(halt.content.replace(/\n/g, ''))))) } : null
   // 이 페이지 일만: 답글·점검 실행과 건너뛴 알람은 빼고 본다 (2026-12-16: 이웃 댓글에 '내 블로그 답글'이 섞여 보임)
-  data.runs = runs ? JSON.parse(runs) : []
+  data.runs = (runs ? JSON.parse(runs) : []).filter((r) => ['draft-run', 'post-run'].includes(r.name))
   try { data.likeBlock = likeBlock ? JSON.parse(likeBlock) : null } catch { data.likeBlock = null }
   const files = Array.isArray(appr) ? appr.filter((f) => f.name.endsWith('.json')) : []
   data.approvals = await Promise.all(files.map(async (f) => ({ sha: f.sha, path: f.path, ...JSON.parse(await gh(`/contents/${f.path}?ref=main`, { raw: true })) })))
@@ -574,7 +552,7 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
 function showErr(e) {
   console.error(e)
   const m = String(e.message || e)
-  toast(m.startsWith('401') ? '토큰이 만료됐거나 잘못됐어요. 아래 "연결 해제" 후 다시 등록하세요.' : m.startsWith('409') ? '방금 다른 곳에서 바뀌었어요. 새로고침 후 다시 해주세요.' : `오류: ${m}`, 5000)
+  toast(m.startsWith('401') ? '토큰이 만료됐거나 잘못됐어요. 맨 위 "다른 기기 연결" → "연결 해제" 후 다시 연결하세요.' : m.startsWith('409') ? '방금 다른 곳에서 바뀌었어요. 새로고침 후 다시 해주세요.' : `오류: ${m}`, 5000)
 }
 
 // ── 시작 ──
@@ -605,30 +583,10 @@ $('#saveLim').onclick = () => act(async () => {
 }, $('#saveLim').parentElement)
 $('#refresh').onclick = () => load().catch(showErr)
 $('#logout').onclick = () => { Object.values(LS).forEach((k) => localStorage.removeItem(k)); location.reload() }
-$('#saveToken').onclick = async () => {
-  cfg = { token: $('#token').value.trim(), owner: $('#owner').value.trim(), repo: $('#repo').value.trim() }
-  $('#setupErr').textContent = ''
-  try {
-    const repo = await gh('')
-    if (!repo) throw new Error('저장소를 찾을 수 없어요 — 아이디·저장소 이름과 토큰의 Repository access를 확인하세요')
-    localStorage.setItem(LS.token, cfg.token); localStorage.setItem(LS.owner, cfg.owner); localStorage.setItem(LS.repo, cfg.repo)
-    start()
-  } catch (e) { $('#setupErr').textContent = String(e.message || e) }
-}
-function tokenUrl(owner) {
-  // GitHub fine-grained 토큰 미리 채우기 (지원 안 되는 값은 무시된다)
-  const q = new URLSearchParams({ name: '댓글 승인 사이트', description: 'naver-comment-cloud 승인 사이트 전용', expires_in: '90', contents: 'write', actions: 'write' })
-  if (owner) q.set('target_name', owner)
-  return `https://github.com/settings/personal-access-tokens/new?${q}`
-}
 function start() {
   const ok = cfg.token && cfg.owner
   $('#setup').classList.toggle('hidden', ok); $('#app').classList.toggle('hidden', !ok)
   if (ok) load().catch(showErr)
-  else {
-    $('#owner').value = new URLSearchParams(location.search).get('owner') || (location.hostname.endsWith('github.io') ? location.hostname.split('.')[0] : '')
-    $('#tokenLink').href = tokenUrl($('#owner').value)
-  }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg.token) load().catch(showErr) })
 start()

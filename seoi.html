@@ -81,13 +81,7 @@
 <main>
   <nav class="nav"><a href="./reply.html">↩️ 내 블로그 답글</a><a href="./">💬 이웃 댓글</a><b>🤝 서로이웃</b><a href="./insta.html">📸 인스타 맞팔</a><a href="./cafe.html">💄 뷰티카페</a></nav>
 
-  <section id="setup" class="hidden">
-    <h1>서로이웃</h1>
-    <div class="banner info"><b>새 깃허브 계정을 한 번만 연결해 주세요.</b> 내 블로그 답글, 서로이웃, 인스타 맞팔이 새 계정으로 이사했어요.<br>
-      여기서 연결하면 이 브라우저에서는 세 페이지가 같이 연결돼요.
-      <input id="tok2" type="password" autocomplete="off" placeholder="새 계정 토큰 (github_pat_…)" style="display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:10px;font:inherit">
-      <button class="primary" id="connect2">연결</button> <span id="conMsg"></span></div>
-  </section>
+  <section id="setup" class="hidden"></section>
 
   <section id="app" class="hidden">
     <div class="row">
@@ -126,15 +120,16 @@
     <h2>목록</h2>
     <div class="tabs" id="tabs"></div>
     <div class="card" id="list"></div>
-    <div style="margin-top:20px"><button id="unlink2">연결 해제</button></div>
   </section>
 </main>
 <div id="toast"></div>
 
+<script src="./qrcode.js"></script>
+<script src="./connect.js"></script>
 <script>
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const cfg = { token: localStorage.getItem('ncc2.token'), owner: localStorage.getItem('ncc2.owner'), repo: 'reviewnote-seoi' }
+const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'naver-comment-cloud' }
 let D = { blogs: {}, settings: {}, halt: null, runs: [] }, tab = 'requested', dirty = false
 function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
 async function gh(path, { method = 'GET', body, raw = false, repo = cfg.repo } = {}) {
@@ -155,11 +150,11 @@ const isSkip = (b) => b.status === 'skipped' || b.status === 'unconfirmed'
 async function load() {
   $('#updated').textContent = '불러오는 중…'
   const [st, set, halt, runs, nb] = await Promise.all([
-    gh('/contents/state/seoi.json?ref=main', { raw: true }), gh('/contents/config/settings.json?ref=main'),
-    gh('/contents/state/halt.json?ref=main'), gh('/contents/state/local-runs.json?ref=main', { raw: true }),
-    gh('/contents/reply/state/neighbors-count.json?ref=main', { raw: true }).catch(() => null),
+    gh('/contents/seoi/state/seoi.json?ref=main', { raw: true }), gh('/contents/seoi/config/settings.json?ref=main'),
+    gh('/contents/seoi/state/halt.json?ref=main'), gh('/contents/state/local-runs.json?ref=main', { raw: true }),
+    gh('/contents/seoi/reply/state/neighbors-count.json?ref=main', { raw: true }).catch(() => null),
   ])
-  if (st === null && set === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없어요 — 토큰의 Repository access에 이 저장소를 추가해 주세요')
+  if (st === null && set === null) throw new Error('기록을 읽을 수 없어요 — 토큰이 만료됐을 수 있어요')
   D.blogs = st ? JSON.parse(st).blogs : {}
   D.settings = set ? dec(set.content) : {}
   D.nb = nb ? JSON.parse(nb) : null
@@ -204,16 +199,16 @@ function render() {
 }
 
 async function save() {
-  const set = await gh('/contents/config/settings.json?ref=main'); const cur = dec(set.content)
+  const set = await gh('/contents/seoi/config/settings.json?ref=main'); const cur = dec(set.content)
   cur.seoi.requestsPerDay = Math.max(0, Math.min(100, Number($('#cap').value) || 0))
   cur.seoi.goal = Math.max(0, Number($('#goal').value) || 0)
   cur.seoi.paused = $('#paused').checked
-  await gh('/contents/config/settings.json', { method: 'PUT', body: { message: '서이추 설정 (사이트)', content: b64(JSON.stringify(cur, null, 2) + '\n'), sha: set.sha, branch: 'main' } })
+  await gh('/contents/seoi/config/settings.json', { method: 'PUT', body: { message: '서이추 설정 (사이트)', content: b64(JSON.stringify(cur, null, 2) + '\n'), sha: set.sha, branch: 'main' } })
   dirty = false; toast('저장했어요'); load()
 }
 async function clearHalt() {
   if (!confirm('멈춘 이유를 확인했고 다시 켤까요?')) return
-  await gh('/contents/state/halt.json', { method: 'DELETE', body: { message: '서이추 중단 해제 (사이트, 사용자)', sha: D.halt.sha, branch: 'main' } })
+  await gh('/contents/seoi/state/halt.json', { method: 'DELETE', body: { message: '서이추 중단 해제 (사이트, 사용자)', sha: D.halt.sha, branch: 'main' } })
   toast('다시 켰어요'); load()
 }
 /** 실행 요청을 파일로 남긴다 → 집 컴퓨터가 3분 안에 가져가 돌린다 (2026-12-16: GitHub Actions 대신). 이미 기다리는 요청이 있으면 그대로 둔다. */
@@ -230,22 +225,6 @@ async function runNow() {
 $('#save').onclick = () => save().catch((e) => toast(e.message, 5000))
 $('#refresh').onclick = () => load().catch((e) => toast(e.message, 5000))
 $('#runNow').onclick = () => runNow().catch((e) => toast(e.message, 5000))
-// 새 깃허브 계정 연결 (2026-12-16 저장소 이전). 이웃 댓글 페이지의 토큰(ncc.*)과 따로 보관한다
-async function connect2() {
-  const token = $('#tok2').value.trim(), msg = (m) => { $('#conMsg').textContent = m }
-  if (!token) return msg('토큰을 붙여넣어 주세요')
-  msg('확인 중…')
-  const h = { Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: 'application/vnd.github+json' }
-  const me = await fetch('https://api.github.com/user', { headers: h })
-  if (!me.ok) return msg('토큰이 맞지 않아요. 다시 복사해 주세요')
-  const owner = (await me.json()).login
-  const repo = await fetch(`https://api.github.com/repos/${owner}/${cfg.repo}/contents/state`, { headers: h, cache: 'no-store' })
-  if (!repo.ok) return msg(`${owner} 계정에서 ${cfg.repo} 저장소를 읽을 수 없어요. 새 계정으로 만든 토큰인지, 저장소를 골랐는지 확인해 주세요`)
-  localStorage.setItem('ncc2.token', token); localStorage.setItem('ncc2.owner', owner); location.reload()
-}
-$('#connect2').onclick = () => connect2().catch((e) => { $('#conMsg').textContent = e.message })
-const unlink2 = () => { if (confirm('이 브라우저에서 새 계정 연결을 해제할까요?')) { localStorage.removeItem('ncc2.token'); localStorage.removeItem('ncc2.owner'); location.reload() } }
-$('#unlink2').onclick = unlink2
 if (cfg.token && cfg.owner) {
   $('#app').classList.remove('hidden')
   load().catch((e) => { $('#updated').textContent = ''; $('#haltBox').innerHTML = `<div class="banner bad">${esc(e.message)}</div>` })
