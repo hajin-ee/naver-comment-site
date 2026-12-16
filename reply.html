@@ -81,7 +81,7 @@
   <nav class="nav"><b>↩️ 내 블로그 답글</b><a href="./">💬 이웃 댓글</a><a href="./seoi.html">🤝 서로이웃</a><a href="./insta.html">📸 인스타 맞팔</a><a href="./cafe.html">💄 뷰티카페</a></nav>
   <section id="setup" class="hidden">
     <h1>내 블로그 답글</h1>
-    <div class="banner info"><a href="./">👉 이웃 댓글 페이지</a>에서 먼저 연결해 주세요. 같은 토큰을 써요.</div>
+    <div class="banner info">답글이 새 깃허브 계정으로 이사했어요. <a href="./seoi.html">👉 서로이웃 페이지</a>에서 새 계정 토큰을 한 번 연결하면 여기도 같이 연결돼요.</div>
   </section>
   <section id="app" class="hidden">
     <div class="row">
@@ -108,7 +108,7 @@
 <script>
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: localStorage.getItem('ncc.repo') || 'naver-comment-cloud' }
+const cfg = { token: localStorage.getItem('ncc2.token'), owner: localStorage.getItem('ncc2.owner'), repo: 'reviewnote-seoi' }   // 2026-12-16 새 계정으로 이전. 파일은 그 저장소의 reply/ 아래
 let data = { replies: {}, replyDone: {}, settings: {}, hearts: null, halt: null, run: null }, pollTimer = null
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
 
@@ -149,16 +149,22 @@ async function load() {
   $('#updated').textContent = '불러오는 중…'
   const raw = (p) => gh(`/contents/${p}?ref=main`, { raw: true }).then((t) => t ? JSON.parse(t) : null)
   const [replies, done, hearts, settings, halt, runs] = await Promise.all([
-    raw('state/replies.json'), raw('state/reply-done.json'), raw('state/comment-hearts.json'), raw('config/settings.json'), raw('state/halt.json'),
+    raw('reply/state/replies.json'), raw('reply/state/reply-done.json'), raw('reply/state/comment-hearts.json'), raw('reply/config/settings.json'), raw('reply/state/halt.json'),
     gh('/actions/workflows/reply-run.yml/runs?per_page=30').catch(() => null),
   ])
   data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: (runs?.workflow_runs ?? []).find((r) => r.conclusion !== 'skipped' && !(r.event === 'workflow_run' && r.status !== 'completed' && Date.now() - new Date(r.created_at) < 20000)) ?? null }
   renderReplies()
   const busy = data.run && data.run.status !== 'completed'
-  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '11시~23시 반 사이 약 2시간 반마다 새 댓글을 확인해요.'
+  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '낮과 저녁에 약 2시간마다 새 댓글을 확인해요.'
   $('#replyNow').disabled = !!busy
   $('#halt').classList.toggle('hidden', !halt)
-  if (halt) $('#halt').innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(halt.reason)}</div><a href="./">이웃 댓글 페이지에서 확인하고 해제하기</a>`
+  if (halt) $('#halt').innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(halt.reason)}</div><button id="clearHalt">확인했어요, 다시 켜기</button>`
+  if (halt) $('#clearHalt').onclick = () => act(async () => {
+    if (!confirm('멈춘 이유를 확인했고 다시 켤까요?')) return
+    const f = await gh('/contents/reply/state/halt.json?ref=main')
+    if (f) await delFile('reply/state/halt.json', f.sha, '답글 중단 해제 (사이트, 사용자)')
+    toast('다시 켰어요')
+  })
   $('#updated').textContent = `${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 기준`
   clearTimeout(pollTimer)
   const tick = () => { if (document.hidden) pollTimer = setTimeout(tick, 5000); else load().catch((e) => { showErr(e); pollTimer = setTimeout(tick, 60000) }) }
@@ -213,10 +219,10 @@ function renderReplies() {
       || `<div class="card sub">${c.empty}</div>`}</section>`).join('')
   document.querySelectorAll('[data-replydone]').forEach((b) => b.onclick = () => act(async () => {
     // 저장 직전에 최신 파일을 다시 읽어 다른 기기에서 누른 완료를 덮지 않는다
-    const f = await gh('/contents/state/reply-done.json?ref=main')
+    const f = await gh('/contents/reply/state/reply-done.json?ref=main')
     const cur = f ? JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\n/g, ''))))) : {}
     cur[b.dataset.replydone] = new Date().toISOString()
-    await putFile('state/reply-done.json', cur, '직접 답함 (사이트)', f?.sha)
+    await putFile('reply/state/reply-done.json', cur, '직접 답함 (사이트)', f?.sha)
     toast('완료로 옮겼어요')
   }, b.parentElement))
 
@@ -238,7 +244,7 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms))
 function showErr(e) {
   console.error(e)
   const m = String(e.message || e)
-  toast(m.startsWith('401') ? '토큰이 만료됐거나 잘못됐어요. 이웃 댓글 페이지 맨 아래 "연결 해제" 후 다시 등록하세요.' : m.startsWith('409') ? '방금 다른 곳에서 바뀌었어요. 새로고침 후 다시 해주세요.' : `오류: ${m}`, 5000)
+  toast(m.startsWith('401') ? '토큰이 만료됐거나 잘못됐어요. 서로이웃 페이지 맨 아래 "연결 해제" 후 다시 등록하세요.' : m.startsWith('409') ? '방금 다른 곳에서 바뀌었어요. 새로고침 후 다시 해주세요.' : `오류: ${m}`, 5000)
 }
 
 

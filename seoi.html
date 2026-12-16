@@ -83,8 +83,8 @@
 
   <section id="setup" class="hidden">
     <h1>서로이웃</h1>
-    <div class="banner info"><b>새 깃허브 계정을 한 번만 연결해 주세요.</b> 서로이웃과 인스타 맞팔이 새 계정으로 이사했어요.<br>
-      여기서 연결하면 이 브라우저에서는 두 페이지가 같이 연결돼요.
+    <div class="banner info"><b>새 깃허브 계정을 한 번만 연결해 주세요.</b> 내 블로그 답글, 서로이웃, 인스타 맞팔이 새 계정으로 이사했어요.<br>
+      여기서 연결하면 이 브라우저에서는 세 페이지가 같이 연결돼요.
       <input id="tok2" type="password" autocomplete="off" placeholder="새 계정 토큰 (github_pat_…)" style="display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:10px;font:inherit">
       <button class="primary" id="connect2">연결</button> <span id="conMsg"></span></div>
   </section>
@@ -135,12 +135,11 @@
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const cfg = { token: localStorage.getItem('ncc2.token'), owner: localStorage.getItem('ncc2.owner'), repo: 'reviewnote-seoi' }
-const old = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner') }   // 이웃 수는 이웃 댓글 저장소(옛 계정)에 있다
 let D = { blogs: {}, settings: {}, halt: null, runs: [] }, tab = 'requested', dirty = false
 function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
-async function gh(path, { method = 'GET', body, raw = false, repo = cfg.repo, as = cfg } = {}) {
-  const res = await fetch(`https://api.github.com/repos/${as.owner}/${repo}${path}`, { method, cache: 'no-store',
-    headers: { Authorization: `Bearer ${as.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+async function gh(path, { method = 'GET', body, raw = false, repo = cfg.repo } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${repo}${path}`, { method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined })
   if (res.status === 404 && method === 'GET') return null
   if (!res.ok) throw new Error(`${res.status} ${(await res.json().catch(() => ({}))).message || res.statusText}`)
@@ -158,7 +157,7 @@ async function load() {
   const [st, set, halt, runs, nb] = await Promise.all([
     gh('/contents/state/seoi.json?ref=main', { raw: true }), gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'), gh('/actions/runs?per_page=20'),
-    old.token ? gh('/contents/state/neighbors-count.json?ref=main', { raw: true, repo: 'naver-comment-cloud', as: old }).catch(() => null) : null,
+    gh('/contents/reply/state/neighbors-count.json?ref=main', { raw: true }).catch(() => null),
   ])
   if (st === null && set === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없어요 — 토큰의 Repository access에 이 저장소를 추가해 주세요')
   D.blogs = st ? JSON.parse(st).blogs : {}
