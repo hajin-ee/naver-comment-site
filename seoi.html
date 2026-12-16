@@ -154,7 +154,7 @@ async function load() {
   $('#updated').textContent = '불러오는 중…'
   const [st, set, halt, runs, nb] = await Promise.all([
     gh('/contents/state/seoi.json?ref=main', { raw: true }), gh('/contents/config/settings.json?ref=main'),
-    gh('/contents/state/halt.json?ref=main'), gh('/actions/runs?per_page=4'),
+    gh('/contents/state/halt.json?ref=main'), gh('/actions/runs?per_page=20'),
     gh('/contents/state/neighbors-count.json?ref=main', { raw: true, repo: 'naver-comment-cloud' }).catch(() => null),
   ])
   if (st === null && set === null) throw new Error('reviewnote-seoi 저장소를 읽을 수 없어요 — 토큰의 Repository access에 이 저장소를 추가해 주세요')
@@ -162,7 +162,7 @@ async function load() {
   D.settings = set ? dec(set.content) : {}
   D.nb = nb ? JSON.parse(nb) : null
   D.halt = halt ? { sha: halt.sha, ...dec(halt.content) } : null
-  D.runs = runs?.workflow_runs ?? []
+  D.runs = (runs?.workflow_runs ?? []).filter((r) => r.conclusion !== 'skipped')   // 건너뛴 알람은 '실패'가 아니다
   render()
   $('#updated').textContent = '갱신 ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
 }

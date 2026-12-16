@@ -249,7 +249,7 @@ async function load() {
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
     gh('/contents/config/settings.json?ref=main'),
     gh('/contents/state/halt.json?ref=main'),
-    gh('/actions/runs?per_page=40'),
+    gh('/actions/runs?per_page=80'),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
   ])
   const mode = await gh('/contents/config/mode.json?ref=main')

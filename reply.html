@@ -150,12 +150,12 @@ async function load() {
   const raw = (p) => gh(`/contents/${p}?ref=main`, { raw: true }).then((t) => t ? JSON.parse(t) : null)
   const [replies, done, hearts, settings, halt, runs] = await Promise.all([
     raw('state/replies.json'), raw('state/reply-done.json'), raw('state/comment-hearts.json'), raw('config/settings.json'), raw('state/halt.json'),
-    gh('/actions/workflows/reply-run.yml/runs?per_page=1').catch(() => null),
+    gh('/actions/workflows/reply-run.yml/runs?per_page=30').catch(() => null),
   ])
-  data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: runs?.workflow_runs?.[0] ?? null }
+  data = { replies: replies ?? {}, replyDone: done ?? {}, hearts, settings: settings ?? {}, halt, run: (runs?.workflow_runs ?? []).find((r) => r.conclusion !== 'skipped' && !(r.event === 'workflow_run' && r.status !== 'completed' && Date.now() - new Date(r.created_at) < 20000)) ?? null }
   renderReplies()
   const busy = data.run && data.run.status !== 'completed'
-  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '10시~22시 반 사이 약 2시간 반마다 새 댓글을 확인해요.'
+  $('#runTxt').textContent = busy ? '⏳ 지금 답글을 달고 있어요 (몇 분 걸려요)' : '11시~23시 반 사이 약 2시간 반마다 새 댓글을 확인해요.'
   $('#replyNow').disabled = !!busy
   $('#halt').classList.toggle('hidden', !halt)
   if (halt) $('#halt').innerHTML = `<b>🛑 멈춰 있어요</b><div style="margin:6px 0">${esc(halt.reason)}</div><a href="./">이웃 댓글 페이지에서 확인하고 해제하기</a>`
