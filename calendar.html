@@ -138,7 +138,7 @@ const M = [
   { k: 'n', icon: '👥', name: '이웃 수', unit: '명', href: './seoi.html', cell: 1, level: 1 },
   { k: 'i', icon: '📸', name: '인스타 팔로우', short: '인스타', unit: '명', href: './insta.html', cell: 1 },
   { k: 'k', icon: '💄', name: '카페 댓글', unit: '개', href: './cafe.html', cell: 1 },
-  { k: 'p', icon: '📝', name: '카페 게시글', short: '카페 글', unit: '개', href: './cafe.html' },
+  { k: 'p', icon: '📝', name: '카페 게시글 (출석글 포함)', short: '카페 글', unit: '개', href: './cafe.html' },
   { k: 'h', icon: '💓', name: '내 글 댓글에 하트', short: '댓글 하트', unit: '개', href: './reply.html' },
   { k: 'l', icon: '❤️', name: '이웃 글 하트', unit: '개', href: './' },
 ]
@@ -161,7 +161,7 @@ async function load() {
   const all = {}, put = (d, o) => { all[d] = { ...all[d], ...o } }
   for (const [d, o] of Object.entries(daily.days)) put(d, o)
   for (const [d, n] of Object.entries(nb?.byDay ?? {})) put(d, { n })
-  for (const [d, o] of Object.entries(cafe?.days ?? {})) put(d, { k: o.comments, p: o.posts, a: o.attendance })
+  for (const [d, o] of Object.entries(cafe?.days ?? {})) put(d, { k: o.comments, p: (o.posts ?? 0) + (o.attendance ?? 0), a: o.attendance })
   D = all; start = {}
   for (const d of Object.keys(D).sort()) for (const k of Object.keys(D[d])) start[k] ??= d
   $('#err').innerHTML = cafe ? '' : '<div class="banner info">뷰티카페 기록은 못 읽었어요. 나머지는 정상이에요.</div>'
