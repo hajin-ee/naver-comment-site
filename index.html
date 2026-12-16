@@ -114,6 +114,17 @@
     <div class="warn hidden" id="likeBlock" style="margin-top:8px"></div>
     <div id="runs" class="runs" style="margin-top:8px"></div>
 
+    <!-- 자동 모드에서만: 다음 차례를 기다리지 않고 바로 (사용자 요청 2026-12-17) -->
+    <div class="card hidden" id="nowBox" style="margin-top:12px">
+      <div class="row">
+        <span>이웃 새 글에 댓글</span>
+        <select id="nowN" style="width:auto" aria-label="개수"><option>5</option><option selected>10</option><option>20</option><option>30</option></select>
+        <span>개</span><span class="spacer"></span>
+        <button id="now" class="primary">💬 지금 댓글 달기</button>
+      </div>
+      <div class="sub" id="nowTxt" style="margin-top:6px"></div>
+    </div>
+
     <!-- 수동 모드에서만 보인다 (사용자 요청 2026-12-16: 자동일 땐 자리만 차지) -->
     <div class="card hidden" id="manualBox" style="margin-top:12px">
       <div class="row">
@@ -151,7 +162,7 @@
     <h2>하루 한도</h2>
     <div class="card">
       <div class="row">
-        <span>댓글</span><input id="limC" type="number" min="0" max="200" style="width:80px">
+        <span>댓글</span><input id="limC" type="number" min="0" max="500" style="width:80px">
         <span style="margin-left:8px">하트</span><input id="limL" type="number" min="0" max="500" style="width:80px">
         <span class="spacer"></span><button id="saveLim">저장</button>
       </div>
@@ -226,7 +237,7 @@ async function dispatch(wf, inputs = {}) {
 // ── 데이터 ──
 async function load() {
   $('#updated').textContent = '불러오는 중…'
-  const [recs, appr, visit, settings, halt, runs, likeBlock] = await Promise.all([
+  const [recs, appr, visit, settings, halt, runs, likeBlock, asked] = await Promise.all([
     gh('/contents/state/records.json?ref=main', { raw: true }),
     gh('/contents/state/approvals?ref=main'),
     gh('/contents/config/visit.yaml?ref=main', { raw: true }),
@@ -234,7 +245,9 @@ async function load() {
     gh('/contents/state/halt.json?ref=main'),
     gh('/contents/state/local-runs.json?ref=main', { raw: true }),
     gh('/contents/state/like-block.json?ref=main', { raw: true }),
+    gh('/contents/state/requests/draft-run.json?ref=main'),
   ])
+  data.asked = !!asked
   const mode = await gh('/contents/config/mode.json?ref=main')
   data.mode = mode ? { sha: mode.sha, ...JSON.parse(decodeURIComponent(escape(atob(mode.content.replace(/\n/g, ''))))) } : { mode: 'manual' }
   // 방금 바꾼 모드는 GitHub가 잠깐 옛 값을 돌려줘도 되돌리지 않는다
@@ -342,6 +355,16 @@ function render() {
     b.onclick = () => { if (b.dataset.mode !== m) setMode(b.dataset.mode) }
   })
   $('#manualBox').classList.toggle('hidden', m !== 'manual')
+  $('#nowBox').classList.toggle('hidden', m !== 'auto')
+  const room = (s.commentsPerDay ?? 5) - todays.filter((r) => ['posted', 'unconfirmed'].includes(r.comment_result)).length
+  const working = data.runs.some((r) => r.status !== 'completed')
+  const noNow = data.halt ? '멈춤 상태예요. 위 알림을 확인하고 해제하면 쓸 수 있어요.'
+    : working ? '지금 댓글을 달고 있어요.'
+    : data.asked ? '요청했어요. 다른 일이 돌고 있으면 그게 끝나고 시작해요.'
+    : room <= 0 ? '오늘 하루 한도를 다 썼어요. 더 달려면 아래에서 한도를 올려 주세요.' : ''
+  $('#now').disabled = !!noNow
+  const nowTxt = () => { $('#nowTxt').textContent = noNow || `3분 안에 시작하고 1개에 2분쯤 걸려요 (${$('#nowN').value}개면 약 ${$('#nowN').value * 2}분). 활동 시간이 아니어도 달아요.` }
+  $('#nowN').onchange = nowTxt; nowTxt()
   $('#modeDesc').innerHTML = m === 'auto'
     ? `<b>자동</b>: 아래 '활동 시간' 안에서 ${(m => m < 60 ? m + '분' : m / 60 + '시간')(data.settings.schedule?.intervalMinutes ?? 120)}마다 새 글을 읽고, 자동 검사를 모두 통과한 후보를 골라 하트와 댓글을 알아서 달아요. 하루 최대 ${s.commentsPerDay ?? 5}개. 애매한 글은 아래 '고를 초안'에 남겨요.`
     : `<b>수동</b>: 9시·17시쯤 새 글을 읽어 하트를 누르고 초안을 만들어 둬요. 댓글은 여기서 직접 고른 것만 달아요.`
@@ -362,7 +385,7 @@ function render() {
   } else h.classList.add('hidden')
 
   // 실행 상태
-  const names = { 'draft-run': '초안 만들기', 'post-run': '게시', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
+  const names = { 'draft-run': m === 'auto' ? '새 글 읽고 댓글 달기' : '초안 만들기', 'post-run': '게시', 'build-persona': '말투 학습', 'check-session': '세션 점검' }
   const runIcon = (r) => r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '✓' : r.conclusion === 'skipped' || r.conclusion === 'cancelled' ? '–' : '✗'
   $('#runs').innerHTML = data.runs.slice(0, 3).map((r) => `<div>${runIcon(r)} ${esc(names[r.name] ?? r.name)} · ${esc(ago(r.created_at))}
     ${r.status !== 'completed' ? '<b>진행 중</b>' : ''}</div>`).join('')
@@ -556,6 +579,10 @@ function showErr(e) {
 }
 
 // ── 시작 ──
+$('#now').onclick = () => act(async () => {
+  await dispatch('draft-run.yml', { count: $('#nowN').value })
+  toast(`댓글 ${$('#nowN').value}개 요청했어요 (3분 안에 시작)`)
+}, $('#now').parentElement)
 $('#make').onclick = () => act(async () => {
   const n = Math.min(10, Math.max(1, Number($('#makeN').value) || 3))
   const g = $('#makeG')
