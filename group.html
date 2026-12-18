@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>이웃 분류</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --card: #fff; --ink: #1d2420; --sub: #6b746e; --line: #e3e6e1;
+    --accent: #03a94d; --accent-ink: #fff; --warn: #b26b00; --warn-bg: #fff6e5; --bad: #c0392b; --chip: #eef1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121513; --card: #1b1f1c; --ink: #e8ece9; --sub: #9aa39d; --line: #2c322e;
+      --accent: #2ec26a; --accent-ink: #08130c; --warn: #f0b25a; --warn-bg: #2b2414; --bad: #ff7a6b; --chip: #252a26; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px 14px 120px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--sub); font-weight: 600; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+  .title { font-weight: 600; margin: 6px 0 4px; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a::after { content: " ↗"; color: var(--sub); font-weight: 400; }
+  details summary { cursor: pointer; color: var(--sub); font-size: 13px; }
+  .excerpt { white-space: pre-wrap; font-size: 13px; color: var(--sub); margin: 6px 0 0; max-height: 220px; overflow: auto; }
+  label.cand { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; cursor: pointer; }
+  label.cand:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  label.cand input { margin-top: 4px; accent-color: var(--accent); }
+  .warn { color: var(--warn); background: var(--warn-bg); font-size: 12px; border-radius: 6px; padding: 2px 7px; margin-top: 4px; display: inline-block; }
+  textarea, select, input[type=text], input[type=password], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  textarea { min-height: 76px; resize: vertical; }
+  .final { margin-top: 10px; }
+  .count { font-size: 12px; color: var(--sub); text-align: right; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.ghost { border-color: transparent; color: var(--sub); }
+  button:disabled { opacity: .5; cursor: default; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
+  .banner.info { background: var(--chip); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; margin-top: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; font-variant-numeric: tabular-nums; }
+  .runs { font-size: 13px; }
+  .runs a { color: var(--sub); }
+  .done { font-size: 13px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .muted { opacity: .55; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .hidden { display: none !important; }
+  .dayrow { display: grid; grid-template-columns: 44px 70px 1fr 18px 1fr; gap: 6px; align-items: center; padding: 4px 0; }
+  .dayrow select { padding: 6px; }
+  .dayrow.off select { opacity: .35; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 3px; background: var(--bg); }
+  .seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; margin-bottom: 14px; }
+  .nav a, .nav b { margin: 0; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--sub); text-decoration: none; font-weight: 400; white-space: nowrap; }
+  .nav b { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .pager { display: flex; justify-content: center; gap: 4px; margin-top: 12px; }
+  .pager button { min-width: 38px; padding: 7px 8px; } .pager button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  ol { padding-left: 20px; } ol li { margin: 6px 0; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 5px; }
+  /* 직접 답할 댓글 3칸: PC는 나란히, 휴대폰은 위아래로 (사용자 요청 2026-12-16) */
+  #replyTodo { display: grid; gap: 0 12px; } .todocol { min-width: 0; } .todocol h2 { margin: 20px 0 10px; color: var(--ink); }
+  .btn { border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; color: inherit; text-decoration: none; }
+  .greyed { background: var(--chip); color: var(--sub); border-radius: 8px; padding: 10px; margin-top: 6px; }
+  @media (min-width: 860px) { .stats { gap: 12px; } #replyTodo { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; } }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+  .tabs button { border-radius: 999px; padding: 7px 13px; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .pick button { padding: 7px 12px; }
+  .pick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--chip); margin-top: 8px; gap: 2px; }
+  .bar i { display: block; height: 100%; }
+  .legend { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  #list { display: grid; gap: 0 12px; }
+  @media (min-width: 860px) { #list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+</style>
+</head>
+<body>
+<main>
+  <nav class="nav"><a href="./calendar.html">📅 달력</a><a href="./reply.html">↩️ 내 블로그 답글</a><a href="./">💬 이웃 댓글</a><a href="./seoi.html">🤝 서로이웃</a><b>🗂 이웃 분류</b><a href="./insta.html">📸 인스타 맞팔</a><a href="./cafe.html">💄 뷰티카페</a></nav>
+  <section id="setup" class="hidden"></section>
+  <section id="app" class="hidden">
+    <div class="row">
+      <div><h1>이웃 분류</h1><div class="sub" id="updated"></div></div>
+      <span class="spacer"></span><button id="refresh">새로고침</button>
+    </div>
+    <div class="banner info">이웃마다 최근 글 20개를 읽고 나눴어요. <b>❤️ 실친과 체험단은 그대로</b> 둬요.<br>
+      블로거 = 일상·리뷰가 80% 이상 · 정보성 = 개인 글 없이 정보 글만 · 광고성 = 특정 업체·서비스 글만.<br>
+      <b>애매</b>는 블로그를 열어 보고 골라 주세요. 다른 칸도 틀린 게 보이면 바꾸면 돼요. 고른 건 바로 저장돼요.</div>
+    <div class="stats" id="stats"></div>
+    <div class="tabs" id="tabs"></div>
+    <div id="list"></div>
+    <div id="pager"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script src="./qrcode.js"></script>
+<script src="./connect.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'naver-comment-cloud' }
+const DEC = 'state/neighbors-decisions.json'
+const GROUP_NAME = { 2: '블로거', 4: '블로거아니심', 6: '블로거2' }
+const KINDS = ['블로거', '정보성', '광고성']
+const TABS = ['애매', '광고성', '정보성', '블로거', '글 없음']
+const COLORS = { 일상: '#03a94d', 리뷰: '#2e8bc0', 체험단리뷰: '#7aa6c2', 기자단: '#c98a00', 정보: '#8a8f8b', 광고: '#c0392b', 기타: '#cfd3cf' }
+let data = { items: {}, dec: {}, at: null }, tab = '애매', page = 1
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
+
+async function gh(path, { method = 'GET', body, raw = false } = {}) {
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, {
+    method, cache: 'no-store',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (res.status === 404 && method === 'GET') return null
+  if (!res.ok) throw new Error(`${res.status} ${(await res.json().catch(() => ({}))).message || res.statusText}`)
+  return raw ? res.text() : res.json()
+}
+const b64 = (str) => { const bytes = new TextEncoder().encode(str); let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b) }); return btoa(s) }
+const unb64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, '')), (c) => c.charCodeAt(0)))
+
+async function load() {
+  $('#updated').textContent = '불러오는 중…'
+  const raw = (p) => gh(`/contents/${p}?ref=main`, { raw: true }).then((t) => t ? JSON.parse(t) : null)
+  const [cls, dec] = await Promise.all([raw('state/neighbors-class.json'), raw(DEC)])
+  data = { items: cls?.items ?? {}, at: cls?.at, dec: dec ?? {} }
+  render()
+  $('#updated').textContent = data.at ? `${new Date(data.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}에 나눔` : ''
+}
+const finalOf = (x) => data.dec[x.id.toLowerCase()]?.to ?? x.to
+const shownTab = (x) => data.dec[x.id.toLowerCase()] ? finalOf(x) : x.to
+
+function render() {
+  const all = Object.values(data.items)
+  const count = (k) => all.filter((x) => shownTab(x) === k).length
+  const left = all.filter((x) => x.to === '애매' && !data.dec[x.id.toLowerCase()]).length
+  $('#stats').innerHTML = [['남은 애매', left], ['블로거', count('블로거')], ['정보성', count('정보성')], ['광고성', count('광고성')]]
+    .map(([n, v]) => `<div class="stat"><span class="sub">${n}</span><b>${v}</b></div>`).join('')
+  $('#tabs').innerHTML = TABS.map((t) => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t} <span class="chip">${t === '애매' ? left : count(t)}</span></button>`).join('')
+  $('#tabs').querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; page = 1; render() })
+  // 애매 칸: 아직 안 고른 것 먼저, 고른 것은 아래에 회색으로
+  let items = tab === '애매' ? all.filter((x) => x.to === '애매').sort((a, b) => !!data.dec[a.id.toLowerCase()] - !!data.dec[b.id.toLowerCase()]) : all.filter((x) => shownTab(x) === tab)
+  if (tab !== '애매') items.sort((a, b) => (a.personal ?? 0) - (b.personal ?? 0))
+  const PER = 10, total = Math.max(1, Math.ceil(items.length / PER)); page = Math.min(page, total)
+  $('#list').innerHTML = items.slice((page - 1) * PER, page * PER).map(card).join('') || '<div class="card sub">없어요</div>'
+  $('#pager').innerHTML = total > 1 ? `<div class="pager">${Array.from({ length: total }, (_, i) => `<button data-page="${i + 1}" class="${i + 1 === page ? 'on' : ''}">${i + 1}</button>`).join('')}</div>` : ''
+  $('#pager').querySelectorAll('[data-page]').forEach((b) => b.onclick = () => { page = Number(b.dataset.page); render(); scrollTo(0, $('#tabs').offsetTop - 10) })
+  $('#list').querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => pick(b.closest('[data-id]').dataset.id, b.dataset.pick, b))
+}
+function card(x) {
+  const d = data.dec[x.id.toLowerCase()], c = x.counts ?? {}, n = x.n || 1
+  const bar = x.counts ? `<div class="bar">${Object.entries(c).filter(([, v]) => v).map(([k, v]) => `<i style="width:${v / n * 100}%;background:${COLORS[k]}" title="${k} ${v}"></i>`).join('')}</div>
+    <div class="legend">${Object.entries(c).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ')} <b>(개인 글 ${x.personal}%)</b></div>` : ''
+  return `<div class="card ${d && tab === '애매' ? 'muted' : ''}" data-id="${esc(x.id.toLowerCase())}">
+    <div class="row"><span class="chip">지금: ${esc(GROUP_NAME[x.from] ?? x.from)}</span>${d ? `<span class="chip">내가 고름</span>` : x.to !== '애매' ? `<span class="chip">자동: ${esc(x.to)}</span>` : ''}</div>
+    <div class="title"><a href="https://m.blog.naver.com/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.blogTitle || x.id)}</a></div>
+    <div class="sub">${esc(x.id)}</div>${bar}
+    <div class="sub" style="margin-top:6px">${esc(x.reason)}</div>
+    <div class="pick">${KINDS.map((k) => `<button data-pick="${k}" class="${finalOf(x) === k ? 'on' : ''}">${k}</button>`).join('')}${d ? '<button data-pick="" class="ghost">고른 것 취소</button>' : ''}</div></div>`
+}
+async function pick(id, to, btn) {
+  const box = btn.closest('.pick'); box.querySelectorAll('button').forEach((b) => b.disabled = true)
+  try {
+    for (let t = 0; t < 3; t++) {   // 다른 기기에서 동시에 고르면 다시 읽어 합친다
+      const f = await gh(`/contents/${DEC}?ref=main`)
+      const cur = f ? JSON.parse(unb64(f.content)) : {}
+      if (to) cur[id] = { to, at: new Date().toISOString() }; else delete cur[id]
+      try { await gh(`/contents/${DEC}`, { method: 'PUT', body: { message: `이웃 분류: ${id} → ${to || '취소'} (사이트)`, content: b64(JSON.stringify(cur, null, 2) + '\n'), branch: 'main', ...(f ? { sha: f.sha } : {}) } }); data.dec = cur; break }
+      catch (e) { if (!String(e.message).startsWith('409') || t === 2) throw e }
+    }
+    toast(to ? `${to}(으)로 저장했어요` : '취소했어요'); render()
+  } catch (e) { toast(`오류: ${e.message}`, 5000); box.querySelectorAll('button').forEach((b) => b.disabled = false) }
+}
+$('#refresh').onclick = () => load().catch((e) => toast(`오류: ${e.message}`, 5000))
+const ok = cfg.token && cfg.owner
+$('#setup').classList.toggle('hidden', !!ok); $('#app').classList.toggle('hidden', !ok)
+if (ok) load().catch((e) => toast(`오류: ${e.message}`, 5000))
+</script>
+</body>
+</html>
