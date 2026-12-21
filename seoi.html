@@ -172,7 +172,7 @@ function render() {
   const s = D.settings.seoi ?? {}, all = Object.values(D.blogs), today = day(Date.now())
   const req = all.filter((b) => b.status === 'requested')
   const todayN = req.filter((b) => b.requested_at && day(b.requested_at) === today).length
-  const goal = s.goal ?? 2000
+  const goal = s.goal ?? 20000
   // 목표는 신청 수가 아니라 블로그에 보이는 실제 이웃 수 (사용자 정정 2026-12-16). naver-comment-cloud 실행 때마다 갱신
   const now = D.nb?.count ?? null
   // 중간 목표를 채우면 저절로 다음 단계로 넘어간다
