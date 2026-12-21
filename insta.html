@@ -92,11 +92,13 @@
 
     <div class="card">
       <div class="stats">
-        <div class="stat"><span class="sub">오늘 팔로우</span><b id="nToday">–</b><span class="sub">권장 하루 40개 이하</span></div>
+        <div class="stat"><span class="sub">오늘 팔로우</span><b id="nToday">–</b><span class="sub" id="nTodaySub">직접 + 자동</span></div>
         <div class="stat"><span class="sub">할 일</span><b id="nTodo">–</b><span class="sub">게시판에서 모음</span></div>
         <div class="stat"><span class="sub">팔로우함</span><b id="nDone">–</b><span class="sub">누적</span></div>
       </div>
+      <div class="sub" id="autoLine" style="margin-top:10px"></div>
       <div class="sub" style="margin-top:10px">
+        집 컴퓨터가 9~22시 매시간 자동으로 팔로우·좋아요·댓글을 해요 (하루 팔로우 15 · 좋아요 40 · 댓글 8). 자동으로 한 건 <span class="chip">자동</span> 표시가 붙어요.<br>
         <b>열기</b>를 누르면 인스타 앱(또는 새 탭)에서 그 계정이 열려요 → 거기서 <b>팔로우</b>를 누르고 돌아오면 돼요.<br>
         열기를 누른 계정은 자동으로 "팔로우함"으로 옮겨져요. 안 눌렀으면 그 탭에서 되돌리면 돼요.<br>
         한꺼번에 너무 많이 누르면 인스타가 팔로우를 잠깐 막을 수 있어요. 한 번에 10~20개씩, 시간 두고 나눠 하세요.
@@ -116,7 +118,7 @@ const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const cfg = { token: localStorage.getItem('ncc.token'), owner: localStorage.getItem('ncc.owner'), repo: 'naver-comment-cloud' }
 const DONE_PATH = 'seoi/state/insta-done.json' // 이 페이지만 쓰는 파일 — 에이전트 기록(insta.json)과 부딪히지 않게 분리
-let accounts = {}, done = {}, doneSha = null, tab = 'todo', saveTimer = null, saving = false
+let accounts = {}, done = {}, auto = {}, fb = { pending: {} }, doneSha = null, tab = 'todo', saveTimer = null, saving = false
 function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms) }
 async function gh(path, { method = 'GET', body, raw = false } = {}) {
   const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`, { method, cache: 'no-store',
@@ -133,7 +135,10 @@ const kst = (d) => new Date(d).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul',
 
 async function load() {
   $('#updated').textContent = '불러오는 중…'
-  const [a, d] = await Promise.all([gh('/contents/seoi/state/insta.json?ref=main', { raw: true }), gh(`/contents/${DONE_PATH}?ref=main`)])
+  // insta-auto.json·insta-followback.json은 집 컴퓨터 자동 작업이 쓴다 (2026-12-21). 이 페이지는 읽기만
+  const [a, d, au, f] = await Promise.all([gh('/contents/seoi/state/insta.json?ref=main', { raw: true }), gh(`/contents/${DONE_PATH}?ref=main`),
+    gh('/contents/seoi/state/insta-auto.json?ref=main', { raw: true }).catch(() => null), gh('/contents/seoi/state/insta-followback.json?ref=main', { raw: true }).catch(() => null)])
+  auto = au ? JSON.parse(au) : {}; fb = f ? JSON.parse(f) : { pending: {} }
   if (a === null && d === null) throw new Error('기록을 읽을 수 없거나 아직 모은 계정이 없어요')
   accounts = a ? JSON.parse(a).accounts : {}
   if (!saveTimer && !saving) { done = d ? dec(d.content) : {}; doneSha = d?.sha ?? null }
@@ -143,23 +148,35 @@ async function load() {
 
 function render() {
   const all = Object.values(accounts), today = day(Date.now())
-  const st = (h) => done[h]?.s ?? 'todo'
-  const counts = { todo: 0, followed: 0, skipped: 0 }
+  const af = auto.follows ?? {}, un = auto.unfollows ?? {}
+  // 직접 기록이 먼저. 자동: followed·already → 팔로우함, missing(없는 계정) → 건너뜀, 언팔한 사람 → 언팔
+  const st = (h) => un[h] ? 'unfollowed' : done[h]?.s ?? ({ followed: 'followed', already: 'followed', missing: 'skipped' }[af[h]?.s] ?? 'todo')
+  const isAuto = (h) => !done[h] && !!af[h]
+  const counts = { todo: 0, followed: 0, skipped: 0, unfollowed: 0 }
   for (const x of all) counts[st(x.handle)]++
-  $('#nToday').textContent = Object.values(done).filter((v) => v.s === 'followed' && day(v.at) === today).length
+  for (const h of Object.keys(un)) if (!accounts[h]) counts.unfollowed++
+  const mine = Object.values(done).filter((v) => v.s === 'followed' && day(v.at) === today).length
+  const D = auto.days?.[today] ?? {}
+  $('#nToday').textContent = mine + (D.follows ?? 0)
+  $('#nTodaySub').textContent = `직접 ${mine} · 자동 ${D.follows ?? 0}`
+  const pend = Object.entries(fb.pending ?? {})
+  $('#autoLine').innerHTML = (auto.pausedUntil > today ? `<div class="banner bad">인스타가 막아서 ${esc(auto.pausedUntil)}까지 쉬어요</div>` : (auto.halts ?? []).includes(today) ? '<div class="banner bad">오늘 인스타 차단 문구가 떠서 쉬어요</div>' : '')
+    + `오늘 자동: 좋아요 <b>${D.likes ?? 0}</b>/40 · 팔로우 <b>${D.follows ?? 0}</b>/15 · 댓글 <b>${D.comments ?? 0}</b>/8 · DM 부탁 좋아요 <b>${D.dmLikes ?? 0}</b>`
+    + (pend.length ? `<br>맞팔 기다리는 중 ${pend.length}명 (${esc(pend.map(([h, v]) => v.until).sort()[0])}까지 없으면 언팔): ${pend.map(([h]) => '@' + esc(h)).join(', ')}` : '')
   $('#nTodo').textContent = counts.todo
   $('#nDone').textContent = counts.followed
-  const tabs = [['todo', '할 일'], ['followed', '팔로우함'], ['skipped', '건너뜀']]
+  const tabs = [['todo', '할 일'], ['followed', '팔로우함'], ['skipped', '건너뜀'], ['unfollowed', '언팔']]
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${n} ${counts[k]}</button>`).join('')
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.k; render() } })
-  const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(done[x.handle]?.at || '')
-  const rows = all.filter((x) => st(x.handle) === tab).sort((a, b) => when(b).localeCompare(when(a)))
+  const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(done[x.handle]?.at || af[x.handle]?.at || un[x.handle]?.at || '')
+  const extra = tab === 'unfollowed' ? Object.keys(un).filter((h) => !accounts[h]).map((h) => ({ handle: h, nick: '', excerpt: un[h].why })) : []
+  const rows = [...all, ...extra].filter((x) => st(x.handle) === tab).sort((a, b) => when(b).localeCompare(when(a)))
   $('#list').innerHTML = rows.length ? rows.slice(0, 200).map((x) => `<div class="item" data-h="${esc(x.handle)}">
-    <div class="row"><div style="flex:1;min-width:0"><b>@${esc(x.handle)}</b> <span class="sub">${esc(x.nick)} · ${x.posted_at ? kst(x.posted_at) : ''}</span>
+    <div class="row"><div style="flex:1;min-width:0"><b>@${esc(x.handle)}</b> ${isAuto(x.handle) ? '<span class="chip">자동</span> ' : ''}<span class="sub">${esc(x.nick)} · ${x.posted_at ? kst(x.posted_at) : ''}</span>
       ${x.excerpt ? `<div class="why">${esc(x.excerpt.slice(0, 80))}</div>` : ''}</div>
       ${tab === 'todo'
         ? `<a class="btn primary" data-act="open" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">열기</a><button data-act="skip">건너뛰기</button>`
-        : `<a class="btn" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">보기</a><button data-act="undo">되돌리기</button>`}
+        : `<a class="btn" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">보기</a>${done[x.handle] ? '<button data-act="undo">되돌리기</button>' : ''}`}
     </div></div>`).join('') : `<div class="sub">${tab === 'todo' ? '할 일이 없어요. 집 컴퓨터가 한 시간마다 게시판에서 새 계정을 모아요.' : '없음'}</div>`
   document.querySelectorAll('#list [data-act]').forEach((el) => {
     el.addEventListener('click', () => {
