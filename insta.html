@@ -95,9 +95,10 @@
         <div class="stat"><span class="sub">오늘 팔로우</span><b id="nToday">–</b><span class="sub" id="nTodaySub">직접 + 자동</span></div>
         <div class="stat"><span class="sub">할 일</span><b id="nTodo">–</b><span class="sub">게시판에서 모음</span></div>
         <div class="stat"><span class="sub">팔로우함</span><b id="nDone">–</b><span class="sub">누적</span></div>
+        <div class="stat"><span class="sub">맞팔 대기</span><b id="nWait">–</b><span class="sub" id="nWaitSub">아직 맞팔 없음</span></div>
+        <div class="stat"><span class="sub">언팔</span><b id="nUn">–</b><span class="sub">누적</span></div>
       </div>
       <div class="sub" id="autoLine" style="margin-top:10px"></div>
-      <div id="dmBox" style="margin-top:12px"></div>
       <div class="sub" style="margin-top:10px">
         집 컴퓨터가 9~22시 매시간 자동으로 팔로우·좋아요·댓글을 해요 (하루 팔로우 15 · 좋아요 40 · 댓글 8). 자동으로 한 건 <span class="chip">자동</span> 표시가 붙어요.<br>
         <b>열기</b>를 누르면 인스타 앱(또는 새 탭)에서 그 계정이 열려요 → 거기서 <b>팔로우</b>를 누르고 돌아오면 돼요.<br>
@@ -107,7 +108,7 @@
     </div>
 
     <div class="tabs" id="tabs"></div>
-    <div class="card" id="list"></div>
+    <div class="card"><div id="dmBox"></div><div id="list"></div></div>
   </section>
 </main>
 <div id="toast"></div>
@@ -160,23 +161,30 @@ function render() {
   const D = auto.days?.[today] ?? {}
   $('#nToday').textContent = mine + (D.follows ?? 0)
   $('#nTodaySub').textContent = `직접 ${mine} · 자동 ${D.follows ?? 0}`
-  const pend = Object.entries(fb.pending ?? {})
   $('#autoLine').innerHTML = (auto.pausedUntil > today ? `<div class="banner bad">인스타가 막아서 ${esc(auto.pausedUntil)}까지 쉬어요</div>` : (auto.halts ?? []).includes(today) ? '<div class="banner bad">오늘 인스타 차단 문구가 떠서 쉬어요</div>' : '')
     + `오늘 자동: 좋아요 <b>${D.likes ?? 0}</b>/40 · 팔로우 <b>${D.follows ?? 0}</b>/15 · 댓글 <b>${D.comments ?? 0}</b>/8 · DM 부탁 좋아요 <b>${D.dmLikes ?? 0}</b>`
-    + (auto.notBackAt ? `<br>팔로워 <b>${(auto.followers?.list ?? []).length}</b> · 팔로잉 <b>${auto.following ?? '-'}</b> · 내가 팔로우했는데 맞팔 안 한 사람(2주 지나면 언팔) <b>${Object.keys(auto.notBack ?? {}).length}</b>명 (${esc(new Date(auto.notBackAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인)` + (Object.keys(auto.notBack ?? {}).length ? `: ${Object.entries(auto.notBack).sort((x, y) => (x[1].since < y[1].since ? -1 : 1)).map(([h, v]) => '@' + esc(h) + ' <span class="sub">(' + esc((v.since ?? '').slice(5, 10)) + '~)</span>').join(', ')}` : '') : '')
-    + (pend.length ? `<br>맞팔 기다리는 중 ${pend.length}명 (${esc(pend.map(([h, v]) => v.until).sort()[0])}까지 없으면 언팔): ${pend.map(([h]) => '@' + esc(h)).join(', ')}` : '')
-  renderDm()
+    + (auto.notBackAt ? `<br>팔로워 <b>${(auto.followers?.list ?? []).length}</b> · 팔로잉 <b>${auto.following ?? '-'}</b> (${esc(new Date(auto.notBackAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인)` : '')
+  const waiting = waitRows()
+  counts.waiting = waiting.length
   $('#nTodo').textContent = counts.todo
   $('#nDone').textContent = counts.followed
-  const tabs = [['todo', '할 일'], ['followed', '팔로우함'], ['skipped', '건너뜀'], ['unfollowed', '언팔']]
+  $('#nWait').textContent = counts.waiting
+  const next = waiting.find((w) => w.until)
+  $('#nWaitSub').textContent = next ? `첫 언팔 예정 ${md(next.until)}` : '아직 맞팔 없음'
+  $('#nUn').textContent = counts.unfollowed
+  const tabs = [['todo', '할 일'], ['followed', '팔로우함'], ['waiting', '맞팔 대기'], ['unfollowed', '언팔'], ['skipped', '건너뜀']]
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${n} ${counts[k]}</button>`).join('')
   document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.k; render() } })
-  const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(done[x.handle]?.at || af[x.handle]?.at || un[x.handle]?.at || '')
-  const extra = tab === 'unfollowed' ? Object.keys(un).filter((h) => !accounts[h]).map((h) => ({ handle: h, nick: '', excerpt: un[h].why })) : []
+  if (tab === 'waiting') return renderWaiting(waiting)
+  $('#dmBox').innerHTML = ''
+  const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(un[x.handle]?.at || done[x.handle]?.at || af[x.handle]?.at || '')
+  const note = (x) => tab === 'unfollowed' ? `${un[x.handle]?.at ? kst(un[x.handle].at) + ' 언팔 · ' : ''}${un[x.handle]?.why ?? ''}`
+    : tab === 'skipped' ? (done[x.handle] ? '직접 건너뛰기 누름' : '없는 계정 (페이지가 안 열림)') : (x.excerpt ?? '').slice(0, 80)
+  const extra = tab === 'unfollowed' ? Object.keys(un).filter((h) => !accounts[h]).map((h) => ({ handle: h, nick: '' })) : []
   const rows = [...all, ...extra].filter((x) => st(x.handle) === tab).sort((a, b) => when(b).localeCompare(when(a)))
   $('#list').innerHTML = rows.length ? rows.slice(0, 200).map((x) => `<div class="item" data-h="${esc(x.handle)}">
     <div class="row"><div style="flex:1;min-width:0"><b>@${esc(x.handle)}</b> ${isAuto(x.handle) ? '<span class="chip">자동</span> ' : ''}<span class="sub">${esc(x.nick)} · ${x.posted_at ? kst(x.posted_at) : ''}</span>
-      ${x.excerpt ? `<div class="why">${esc(x.excerpt.slice(0, 80))}</div>` : ''}</div>
+      ${note(x) ? `<div class="why">${esc(note(x))}</div>` : ''}</div>
       ${tab === 'todo'
         ? `<a class="btn primary" data-act="open" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">열기</a><button data-act="skip">건너뛰기</button>`
         : `<a class="btn" href="https://www.instagram.com/${encodeURIComponent(x.handle)}/" target="_blank" rel="noopener">보기</a>${done[x.handle] ? '<button data-act="undo">되돌리기</button>' : ''}`}
@@ -193,20 +201,36 @@ function render() {
   })
 }
 
-// 맞팔 부탁 DM: 보내기는 사용자가 직접 (자동 발송 안 함). 팔로우하고 2일 지나도 맞팔 없는 사람만 보여 준다
+// 맞팔 대기 = 내가 팔로우했는데 아직 맞팔 없는 사람. 언팔 예정일은 insta-run.mjs와 같은 규칙:
+// 맞팔 부탁 DM을 보낸 사람은 followback 기한(보낸 날 + 7일), 자동·사이트로 팔로우한 사람은 14일. 그 밖(인스타에서 직접 팔로우)은 자동 언팔 안 함
+const md = (d) => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}` }
+function waitRows() {
+  const nb = auto.notBack ?? {}, pend = fb.pending ?? {}, sent = done._dm ?? {}, un = auto.unfollows ?? {}
+  return [...new Set([...Object.keys(nb), ...Object.keys(pend)])].filter((h) => !un[h]).map((h) => {
+    const since = nb[h]?.since, dm = pend[h] ? pend[h].dm ?? pend[h].dm_at : sent[h] ? day(sent[h]) : null
+    const ours = auto.follows?.[h] || done[h]?.s === 'followed'
+    const until = pend[h]?.until ?? (sent[h] ? day(Date.parse(sent[h]) + 7 * 864e5) : ours && since ? day(Date.parse(since) + 14 * 864e5) : null)
+    return { h, since: auto.follows?.[h]?.at ?? done[h]?.at ?? null, seen: since, dm, until, canDm: !dm && !!since && Date.now() - Date.parse(since) >= 2 * 864e5 }
+  }).sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9') || a.h.localeCompare(b.h))
+}
+// 맞팔 부탁 DM: 보내기는 사용자가 직접 (자동 발송 안 함). 확인한 지 2일 지나도 맞팔 없는 사람에게만 DM 버튼
 const DM_DEFAULT = '안녕하세요! 게시물 보고 팔로우했어요 :) 맞팔해 주시면 저도 자주 놀러 갈게요 🙌'
-function renderDm() {
-  const sent = done._dm ?? {}
-  const list = Object.entries(auto.notBack ?? {}).filter(([h, v]) => !sent[h] && !(fb.pending ?? {})[h] && Date.now() - Date.parse(v.since) >= 2 * 864e5).map(([h]) => h)
-  const msg = localStorage.getItem('insta.dmText') || DM_DEFAULT
-  $('#dmBox').innerHTML = list.length ? `<b>맞팔 부탁 DM 보낼 사람 ${list.length}명</b> <span class="sub">— 팔로우 2일 지나도 맞팔 없음. 보내면 일주일 기다렸다가 없으면 언팔</span>
-    <textarea id="dmText" rows="2" style="width:100%;margin:6px 0">${esc(msg)}</textarea>
-    ${list.slice(0, 10).map((h) => `<div class="row" data-dm="${esc(h)}" style="margin:4px 0"><b style="flex:1">@${esc(h)}</b><a class="btn primary" data-a="go" href="https://ig.me/m/${encodeURIComponent(h)}" target="_blank" rel="noopener">문구 복사·DM 열기</a><button data-a="sent">보냈어</button></div>`).join('')}` : ''
-  const ta = $('#dmText'); if (ta) ta.onchange = () => localStorage.setItem('insta.dmText', ta.value.trim())
-  document.querySelectorAll('#dmBox [data-a]').forEach((el) => el.addEventListener('click', () => {
-    const h = el.closest('[data-dm]').dataset.dm
-    if (el.dataset.a === 'go') { navigator.clipboard?.writeText($('#dmText').value.trim()).then(() => toast('문구 복사됨 — DM 창에 붙여넣기'), () => {}) }
-    else { done._dm = { ...(done._dm ?? {}), [h]: new Date().toISOString() }; renderDm(); queueSave(); toast('보낸 걸로 표시 — 일주일 기다려요') }
+function renderWaiting(rows) {
+  const can = rows.filter((r) => r.canDm).length
+  if (!can) $('#dmBox').innerHTML = ''
+  else if (!$('#dmText')) {
+    $('#dmBox').innerHTML = `<span class="sub">맞팔 부탁 DM 문구 (보내면 일주일 더 기다렸다가 없으면 언팔)</span><textarea id="dmText" rows="2" style="margin:6px 0 10px">${esc(localStorage.getItem('insta.dmText') || DM_DEFAULT)}</textarea>`
+    $('#dmText').oninput = (e) => localStorage.setItem('insta.dmText', e.target.value.trim())
+  }
+  $('#list').innerHTML = rows.length ? rows.map((r) => `<div class="item" data-h="${esc(r.h)}"><div class="row">
+      <div style="flex:1;min-width:0"><b>@${esc(r.h)}</b> <span class="chip">${r.until ? '언팔 예정 ' + md(r.until) : '자동 언팔 안 함'}</span>
+        <div class="why">${[r.since ? md(day(r.since)) + ' 팔로우' : r.seen ? md(day(r.seen)) + '부터 확인' : '', r.dm ? md(r.dm) + ' DM 보냄' : ''].filter(Boolean).join(' · ')}</div></div>
+      <a class="btn" href="https://www.instagram.com/${encodeURIComponent(r.h)}/" target="_blank" rel="noopener">보기</a>${r.canDm ? `<a class="btn primary" data-a="go" href="https://ig.me/m/${encodeURIComponent(r.h)}" target="_blank" rel="noopener">문구 복사·DM</a><button data-a="sent">보냈어</button>` : ''}
+    </div></div>`).join('') : '<div class="sub">맞팔을 기다리는 사람이 없어요.</div>'
+  document.querySelectorAll('#list [data-a]').forEach((el) => el.addEventListener('click', () => {
+    const h = el.closest('.item').dataset.h
+    if (el.dataset.a === 'go') navigator.clipboard?.writeText($('#dmText').value.trim()).then(() => toast('문구 복사됨 — DM 창에 붙여넣기'), () => {})
+    else { done._dm = { ...(done._dm ?? {}), [h]: new Date().toISOString() }; render(); queueSave(); toast('보낸 걸로 표시 — 일주일 기다려요') }
   }))
 }
 
