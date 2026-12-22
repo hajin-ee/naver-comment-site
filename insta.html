@@ -100,7 +100,7 @@
       </div>
       <div class="sub" id="autoLine" style="margin-top:10px"></div>
       <div class="sub" style="margin-top:10px">
-        집 컴퓨터가 9~22시 매시간 자동으로 팔로우·좋아요·댓글을 하고, 팔로우한 사람에게 맞팔 부탁 DM을 한 번 보내요 (하루 팔로우 15 · 좋아요 40 · 댓글 8 · DM 15). 자동으로 한 건 <span class="chip">자동</span> 표시가 붙어요.<br>
+        집 컴퓨터가 9~22시 매시간 자동으로 팔로우·좋아요·댓글을 하고, 팔로우한 사람에게 맞팔 부탁 DM을 한 번 보내요 (하루 팔로우 15 · 댓글 8 · DM 15, 좋아요는 제한 없음 — 아직 못 받은 사람부터). 자동으로 한 건 <span class="chip">자동</span> 표시가 붙어요.<br>
         <b>열기</b>를 누르면 인스타 앱(또는 새 탭)에서 그 계정이 열려요 → 거기서 <b>팔로우</b>를 누르고 돌아오면 돼요.<br>
         열기를 누른 계정은 자동으로 "팔로우함"으로 옮겨져요. 안 눌렀으면 그 탭에서 되돌리면 돼요.<br>
         한꺼번에 너무 많이 누르면 인스타가 팔로우를 잠깐 막을 수 있어요. 한 번에 10~20개씩, 시간 두고 나눠 하세요.
@@ -162,7 +162,7 @@ function render() {
   $('#nToday').textContent = mine + (D.follows ?? 0)
   $('#nTodaySub').textContent = `직접 ${mine} · 자동 ${D.follows ?? 0}`
   $('#autoLine').innerHTML = (auto.pausedUntil > today ? `<div class="banner bad">인스타가 막아서 ${esc(auto.pausedUntil)}까지 쉬어요</div>` : (auto.halts ?? []).includes(today) ? '<div class="banner bad">오늘 인스타 차단 문구가 떠서 쉬어요</div>' : '')
-    + `오늘 자동: 좋아요 <b>${D.likes ?? 0}</b>/40 · 팔로우 <b>${D.follows ?? 0}</b>/15 · 댓글 <b>${D.comments ?? 0}</b>/8 · 맞팔 부탁 DM <b>${D.dms ?? 0}</b>/15 · DM 부탁 좋아요 <b>${D.dmLikes ?? 0}</b>`
+    + `오늘 자동: 좋아요 <b>${D.likes ?? 0}</b> · 팔로우 <b>${D.follows ?? 0}</b>/15 · 댓글 <b>${D.comments ?? 0}</b>/8 · 맞팔 부탁 DM <b>${D.dms ?? 0}</b>/15 · DM 부탁 좋아요 <b>${D.dmLikes ?? 0}</b>`
     + (auto.notBackAt ? `<br>팔로워 <b>${(auto.followers?.list ?? []).length}</b> · 팔로잉 <b>${auto.following ?? '-'}</b> (${esc(new Date(auto.notBackAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인)` : '')
   const waiting = waitRows()
   counts.waiting = waiting.length
