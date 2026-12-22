@@ -162,6 +162,7 @@ function render() {
   const pend = Object.entries(fb.pending ?? {})
   $('#autoLine').innerHTML = (auto.pausedUntil > today ? `<div class="banner bad">인스타가 막아서 ${esc(auto.pausedUntil)}까지 쉬어요</div>` : (auto.halts ?? []).includes(today) ? '<div class="banner bad">오늘 인스타 차단 문구가 떠서 쉬어요</div>' : '')
     + `오늘 자동: 좋아요 <b>${D.likes ?? 0}</b>/40 · 팔로우 <b>${D.follows ?? 0}</b>/15 · 댓글 <b>${D.comments ?? 0}</b>/8 · DM 부탁 좋아요 <b>${D.dmLikes ?? 0}</b>`
+    + (auto.notBackAt ? `<br>팔로워 <b>${(auto.followers?.list ?? []).length}</b> · 팔로잉 <b>${auto.following ?? '-'}</b> · 내가 팔로우했는데 맞팔 안 한 사람 <b>${Object.keys(auto.notBack ?? {}).length}</b>명 (${esc(new Date(auto.notBackAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인)` + (Object.keys(auto.notBack ?? {}).length ? `: ${Object.entries(auto.notBack).sort((x, y) => (x[1].since < y[1].since ? -1 : 1)).map(([h, v]) => '@' + esc(h) + ' <span class="sub">(' + esc((v.since ?? '').slice(5, 10)) + '~)</span>').join(', ')}` : '') : '')
     + (pend.length ? `<br>맞팔 기다리는 중 ${pend.length}명 (${esc(pend.map(([h, v]) => v.until).sort()[0])}까지 없으면 언팔): ${pend.map(([h]) => '@' + esc(h)).join(', ')}` : '')
   $('#nTodo').textContent = counts.todo
   $('#nDone').textContent = counts.followed
