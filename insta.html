@@ -152,11 +152,14 @@ function render() {
   const all = Object.values(accounts), today = day(Date.now())
   const af = auto.follows ?? {}, un = auto.unfollows ?? {}
   // 직접 기록이 먼저. 자동: followed·already → 팔로우함, missing(없는 계정) → 건너뜀, 언팔한 사람 → 언팔
-  const st = (h) => un[h] ? 'unfollowed' : done[h]?.s ?? ({ followed: 'followed', already: 'followed', missing: 'skipped' }[af[h]?.s] ?? 'todo')
+  const st = (h) => un[h] ? 'unfollowed' : done[h]?.s ?? ({ followed: 'followed', already: 'followed', missing: 'skipped', renamed: 'skipped', same: 'skipped' }[af[h]?.s] ?? 'todo')
   const isAuto = (h) => !done[h] && !!af[h]
   const counts = { todo: 0, followed: 0, skipped: 0, unfollowed: 0 }
   for (const x of all) counts[st(x.handle)]++
   for (const h of Object.keys(un)) if (!accounts[h]) counts.unfollowed++
+  // 아이디를 바꾼 사람은 새 아이디로 '팔로우함'에 보인다
+  const renamed = Object.entries(af).filter(([, v]) => v.s === 'renamed' && !accounts[v.to]).map(([h, v]) => ({ handle: v.to, nick: accounts[h]?.nick ?? '', posted_at: accounts[h]?.posted_at, excerpt: `${(fb.followed_back ?? []).includes(v.to) ? '맞팔 완료 · ' : ''}예전 아이디 @${h}` }))
+  counts.followed += renamed.length
   const mine = Object.values(done).filter((v) => v.s === 'followed' && day(v.at) === today).length
   const D = auto.days?.[today] ?? {}
   $('#nToday').textContent = mine + (D.follows ?? 0)
@@ -179,9 +182,9 @@ function render() {
   $('#dmBox').innerHTML = ''
   const when = (x) => tab === 'todo' ? String(x.posted_at || '') : String(un[x.handle]?.at || done[x.handle]?.at || af[x.handle]?.at || '')
   const note = (x) => tab === 'unfollowed' ? `${un[x.handle]?.at ? kst(un[x.handle].at) + ' 언팔 · ' : ''}${un[x.handle]?.why ?? ''}`
-    : tab === 'skipped' ? (done[x.handle] ? '직접 건너뛰기 누름' : '없는 계정 (페이지가 안 열림)') : (x.excerpt ?? '').slice(0, 80)
+    : tab === 'skipped' ? (done[x.handle] ? '직접 건너뛰기 누름' : af[x.handle]?.s === 'renamed' ? `아이디가 @${af[x.handle].to}로 바뀜` : af[x.handle]?.s === 'same' ? `@${af[x.handle].of}와 같은 사람` : '없는 계정 (페이지가 안 열림)') : (x.excerpt ?? '').slice(0, 80)
   const extra = tab === 'unfollowed' ? Object.keys(un).filter((h) => !accounts[h]).map((h) => ({ handle: h, nick: '' })) : []
-  const rows = [...all, ...extra].filter((x) => st(x.handle) === tab).sort((a, b) => when(b).localeCompare(when(a)))
+  const rows = [...all.filter((x) => st(x.handle) === tab), ...extra, ...(tab === 'followed' ? renamed : [])].sort((a, b) => when(b).localeCompare(when(a)))
   $('#list').innerHTML = rows.length ? rows.slice(0, 200).map((x) => `<div class="item" data-h="${esc(x.handle)}">
     <div class="row"><div style="flex:1;min-width:0"><b>@${esc(x.handle)}</b> ${isAuto(x.handle) ? '<span class="chip">자동</span> ' : ''}<span class="sub">${esc(x.nick)} · ${x.posted_at ? kst(x.posted_at) : ''}</span>
       ${note(x) ? `<div class="why">${esc(note(x))}</div>` : ''}</div>
@@ -205,6 +208,8 @@ function render() {
 // 맞팔 부탁 DM을 보낸 사람은 followback 기한(보낸 날 + 7일), 자동·사이트로 팔로우한 사람은 14일. 그 밖(인스타에서 직접 팔로우)은 자동 언팔 안 함
 const md = (d) => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}` }
 function waitRows() {
+  // 리뷰노트 닉네임이 같은 다른 계정에 이미 보냈으면 DM 버튼을 안 보인다 (insta-run.mjs의 samePersonDm과 같은 규칙)
+  const same = (h) => { const n = accounts[h]?.nick?.trim(); return !!n && Object.keys(accounts).some((o) => o !== h && accounts[o].nick?.trim() === n && ((auto.dmSent?.[o] && auto.dmSent[o].s !== 'talked') || fb.pending?.[o] || (fb.followed_back ?? []).includes(o) || done._dm?.[o])) }
   const nb = auto.notBack ?? {}, pend = fb.pending ?? {}, sent = done._dm ?? {}, un = auto.unfollows ?? {}
   return [...new Set([...Object.keys(nb), ...Object.keys(pend)])].filter((h) => !un[h]).map((h) => {
     const since = nb[h]?.since, dm = pend[h] ? pend[h].dm ?? pend[h].dm_at : sent[h] ? day(sent[h]) : null
@@ -214,7 +219,7 @@ function waitRows() {
     const at = auto.follows?.[h]?.at ?? done[h]?.at ?? null
     const off = !!auto.notBackAt && (auto.followingList ?? []).length >= 5 && !auto.followingList.includes(h) && !(at && at > auto.notBackAt)
     if (off) return { h, since: at, seen: since, dm, until: null, off, canDm: false }
-    return { h, since: at, seen: since, dm, until, canDm: !dm && !!since && Date.now() - Date.parse(since) >= 2 * 864e5 }
+    return { h, since: at, seen: since, dm, until, canDm: !dm && !same(h) && !!since && Date.now() - Date.parse(since) >= 2 * 864e5 }
   }).sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9') || a.h.localeCompare(b.h))
 }
 // 맞팔 부탁 DM은 insta-run.mjs가 팔로우 직후 보낸다 (2026-12-22). 여기 버튼은 자동으로 못 보낸 사람용. 확인한 지 2일 지나도 맞팔 없는 사람에게만 DM 버튼
