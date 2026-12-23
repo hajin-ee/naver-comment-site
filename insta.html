@@ -210,7 +210,11 @@ function waitRows() {
     const since = nb[h]?.since, dm = pend[h] ? pend[h].dm ?? pend[h].dm_at : sent[h] ? day(sent[h]) : null
     const ours = auto.follows?.[h] || done[h]?.s === 'followed'
     const until = pend[h]?.until ?? (sent[h] ? day(Date.parse(sent[h]) + 7 * 864e5) : ours && since ? day(Date.parse(since) + 14 * 864e5) : null)
-    return { h, since: auto.follows?.[h]?.at ?? done[h]?.at ?? null, seen: since, dm, until, canDm: !dm && !!since && Date.now() - Date.parse(since) >= 2 * 864e5 }
+    // 실제 팔로잉 명단에 없으면 언팔할 것도 없다 (명단을 읽은 뒤에 팔로우한 사람은 제외)
+    const at = auto.follows?.[h]?.at ?? done[h]?.at ?? null
+    const off = !!auto.notBackAt && (auto.followingList ?? []).length >= 5 && !auto.followingList.includes(h) && !(at && at > auto.notBackAt)
+    if (off) return { h, since: at, seen: since, dm, until: null, off, canDm: false }
+    return { h, since: at, seen: since, dm, until, canDm: !dm && !!since && Date.now() - Date.parse(since) >= 2 * 864e5 }
   }).sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9') || a.h.localeCompare(b.h))
 }
 // 맞팔 부탁 DM은 insta-run.mjs가 팔로우 직후 보낸다 (2026-12-22). 여기 버튼은 자동으로 못 보낸 사람용. 확인한 지 2일 지나도 맞팔 없는 사람에게만 DM 버튼
@@ -223,7 +227,7 @@ function renderWaiting(rows) {
     $('#dmText').oninput = (e) => localStorage.setItem('insta.dmText', e.target.value.trim())
   }
   $('#list').innerHTML = rows.length ? rows.map((r) => `<div class="item" data-h="${esc(r.h)}"><div class="row">
-      <div style="flex:1;min-width:0"><b>@${esc(r.h)}</b> <span class="chip">${r.until ? '언팔 예정 ' + md(r.until) : '자동 언팔 안 함'}</span>
+      <div style="flex:1;min-width:0"><b>@${esc(r.h)}</b> <span class="chip">${r.off ? '지금 팔로우 안 되어 있음' : r.until ? '언팔 예정 ' + md(r.until) : '자동 언팔 안 함'}</span>
         <div class="why">${[r.since ? md(day(r.since)) + ' 팔로우' : r.seen ? md(day(r.seen)) + '부터 확인' : '', r.dm ? md(r.dm) + ' DM 보냄' : ''].filter(Boolean).join(' · ')}</div></div>
       <a class="btn" href="https://www.instagram.com/${encodeURIComponent(r.h)}/" target="_blank" rel="noopener">보기</a>${r.canDm ? `<a class="btn primary" data-a="go" href="https://ig.me/m/${encodeURIComponent(r.h)}" target="_blank" rel="noopener">문구 복사·DM</a><button data-a="sent">보냈어</button>` : ''}
     </div></div>`).join('') : '<div class="sub">맞팔을 기다리는 사람이 없어요.</div>'
